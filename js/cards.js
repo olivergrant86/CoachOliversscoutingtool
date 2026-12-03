@@ -11,9 +11,8 @@
 
 // ---------- tunable rules ----------
 const CARD_MIN_PA = 15;            // fewer PA than this → "LIMITED DATA" instead of a threat level
-const CARD_HIGH_OPS = 0.850;       // HIGH threat at this OPS or better...
-const CARD_HIGH_HR = 3;            // ...or this many HR
-const CARD_LOW_OPS = 0.650;        // LOW threat under this OPS
+const CARD_HIGH_AVG = 0.375;       // HIGH threat at this batting average or better
+const CARD_LOW_AVG = 0.300;        // LOW threat under this average (MED is in between)
 const CARD_MIN_BIP_SHIFT = 8;      // balls in play needed before the positioning card makes a call
 const CARD_SIDE_PCT = 45;          // shade toward a side when this % of located balls in play go there
 const CARD_SIDE_STRONG = 55;       // ...and shade harder at this %
@@ -65,8 +64,9 @@ function cardLineup(gameLogs, team, totalsByName, gameDayLineup) {
 function cardThreat(t) {
   if (!t || t.PA < CARD_MIN_PA) return { level: 0, label: "LIMITED DATA" };
   const m = computeBattingMetrics(t);
-  if (m.ops >= CARD_HIGH_OPS || t.HR >= CARD_HIGH_HR) return { level: 3, label: "HIGH" };
-  if (m.ops < CARD_LOW_OPS) return { level: 1, label: "LOW" };
+  const avg = Math.round((m.avg || 0) * 1000) / 1000;   // same 3 decimals the card shows
+  if (avg >= CARD_HIGH_AVG) return { level: 3, label: "HIGH" };
+  if (avg < CARD_LOW_AVG) return { level: 1, label: "LOW" };
   return { level: 2, label: "MED" };
 }
 
@@ -292,7 +292,7 @@ function cardDugoutHtml(d, oppName) {
         <div class="blk ruled grow"><div class="bh">IN-GAME NOTES</div><div class="lines"></div></div>
       </div>
     </div>
-    <div class="foot"><span>THREAT from OPS and HR (HIGH .850+ OPS or ${CARD_HIGH_HR}+ HR · LOW under .650). Red SB-CS = ${CARD_RED_SB}+ steals · red bunts = ${CARD_RED_BUNTS}+.</span><span>Duncan Demon Diamond Analytics</span></div>
+    <div class="foot"><span>THREAT from AVG (HIGH .375+ · MED .300–.374 · LOW under .300). Red SB-CS = ${CARD_RED_SB}+ steals · red bunts = ${CARD_RED_BUNTS}+.</span><span>Duncan Demon Diamond Analytics</span></div>
   </div>`;
 }
 
