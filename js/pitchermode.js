@@ -1,6 +1,6 @@
 /* pitchermode.js — Pitcher Mode: chart the opponent's pitcher live while WE hit.
  *
- * One tap per pitch (Ball, Called Strike, Swing & Miss, Foul, In Play, HBP). The count runs
+ * One tap per pitch (Ball, Called Strike, Swing & Miss, Foul, Ground Ball, Line Drive, Fly Ball, HBP). The count runs
  * itself, the batting-order spot moves on when an at-bat ends, and the screen compares what
  * the pitcher is doing TODAY with his SEASON numbers from the GameChanger games you imported.
  *
@@ -23,18 +23,24 @@ const PM_PITCHES = [
   { code: "CS",  label: "Called Strike", cls: "strike" },
   { code: "SS",  label: "Swing & Miss",  cls: "strike" },
   { code: "F",   label: "Foul",          cls: "neutral" },
-  { code: "IP",  label: "In Play",       cls: "neutral" },
+  { code: "GB",  label: "Ground Ball",   cls: "inplay" },
+  { code: "LD",  label: "Line Drive",    cls: "inplay" },
+  { code: "FB",  label: "Fly Ball",      cls: "inplay" },
   { code: "HBP", label: "HBP",           cls: "neutral" },
 ];
-const PM_LABEL = { B: "Ball", CS: "Called strike", SS: "Swing and miss", F: "Foul", IP: "In play", HBP: "Hit by pitch" };
+// "IP" (untyped in play) is no longer on the pad but stays valid so logs saved before the
+// Ground Ball / Line Drive / Fly Ball buttons existed still load and count.
+const PM_LABEL = { B: "Ball", CS: "Called strike", SS: "Swing and miss", F: "Foul", IP: "In play", GB: "Ground ball", LD: "Line drive", FB: "Fly ball", HBP: "Hit by pitch" };
+const PM_BIP_MIN = 5;           // balls in play before the GB/LD/FB tiles are trusted
 
 function pmEsc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function pmPct(a, b) { return b ? Math.round((a / b) * 100) : null; }
 function pmOrdinal(n) { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
-function pmIsStrike(c) { return c === "CS" || c === "SS" || c === "F" || c === "IP"; }
-function pmIsSwing(c) { return c === "SS" || c === "F" || c === "IP"; }
+function pmIsInPlay(c) { return c === "IP" || c === "GB" || c === "LD" || c === "FB"; }
+function pmIsStrike(c) { return c === "CS" || c === "SS" || c === "F" || pmIsInPlay(c); }
+function pmIsSwing(c) { return c === "SS" || c === "F" || pmIsInPlay(c); }
 
 /* ===================== live state ===================== */
 
@@ -112,7 +118,7 @@ function pmLogPitch(st, code) {
   if (code === "B") { st.balls++; if (st.balls >= 4) { end = true; label = "Ball four — walk"; } }
   else if (code === "CS" || code === "SS") { st.strikes++; if (st.strikes >= 3) { end = true; label = code === "CS" ? "Strikeout looking" : "Strikeout swinging"; } }
   else if (code === "F") { if (st.strikes < 2) st.strikes++; }
-  else if (code === "IP" || code === "HBP") { end = true; }
+  else if (pmIsInPlay(code) || code === "HBP") { end = true; }
   if (end) { rec.e = 1; st.balls = 0; st.strikes = 0; pmAdvanceSpot(st); label += " — next hitter up"; }
   p.log.push(rec);
   st.last = label;
@@ -152,13 +158,14 @@ function pmNewGame(st) {
 // Today's line for one pitcher, from the live log.
 function pmTodayStats(p) {
   const log = (p && p.log) || [];
-  const t = { pitches: log.length, strikes: 0, fpTotal: 0, fpStrikes: 0, behindTotal: 0, behindBalls: 0, swings: 0, whiffs: 0, bf: 0, pk: (p && p.pk) || 0, innings: {} };
+  const t = { pitches: log.length, strikes: 0, fpTotal: 0, fpStrikes: 0, behindTotal: 0, behindBalls: 0, swings: 0, whiffs: 0, bf: 0, gb: 0, ld: 0, fb: 0, pk: (p && p.pk) || 0, innings: {} };
   log.forEach(r => {
     const k = pmIsStrike(r.c);
     if (k) t.strikes++;
     if (r.b === 0 && r.s === 0) { t.fpTotal++; if (k) t.fpStrikes++; }
     if (r.b > r.s) { t.behindTotal++; if (!k) t.behindBalls++; }
     if (pmIsSwing(r.c)) { t.swings++; if (r.c === "SS") t.whiffs++; }
+    if (r.c === "GB") t.gb++; else if (r.c === "LD") t.ld++; else if (r.c === "FB") t.fb++;
     if (r.e) t.bf++;
     const inn = t.innings[r.i] || (t.innings[r.i] = { s: 0, b: 0 });
     if (k) inn.s++; else inn.b++;
@@ -168,6 +175,7 @@ function pmTodayStats(p) {
   t.fpPct = pmPct(t.fpStrikes, t.fpTotal);
   t.behindPct = pmPct(t.behindBalls, t.behindTotal);
   t.whiffPct = pmPct(t.whiffs, t.swings);
+  pmBattedBallPcts(t);
   t.ppb = t.bf ? t.pitches / t.bf : null;
   t.last15 = log.length >= PM_MIN_SAMPLE * 2 ? strikeRate(log.slice(-PM_MIN_SAMPLE)) : null;
   t.first15 = log.length >= PM_MIN_SAMPLE * 2 ? strikeRate(log.slice(0, PM_MIN_SAMPLE)) : null;
@@ -189,6 +197,15 @@ function pmKnownPitchers(gameLogs, team) {
   return Object.values(map).sort((a, b) => b.pitches - a.pitches);
 }
 
+// Adds bip / gbPct / ldPct / fbPct from the gb, ld and fb counts (untyped "In play" taps are left out).
+function pmBattedBallPcts(t) {
+  t.bip = t.gb + t.ld + t.fb;
+  t.gbPct = pmPct(t.gb, t.bip);
+  t.ldPct = pmPct(t.ld, t.bip);
+  t.fbPct = pmPct(t.fb, t.bip);
+  return t;
+}
+
 function pmMedian(nums) {
   if (!nums.length) return null;
   const s = nums.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2);
@@ -198,7 +215,7 @@ function pmMedian(nums) {
 // His season numbers from the imported GameChanger games (never from today's live log).
 function pmSeasonProfile(gameLogs, team, name) {
   const who = String(name || "").trim().toLowerCase();
-  const t = { pitches: 0, strikes: 0, fpTotal: 0, fpStrikes: 0, behindTotal: 0, behindBalls: 0, swings: 0, whiffs: 0, bf: 0, games: 0, starts: 0 };
+  const t = { pitches: 0, strikes: 0, fpTotal: 0, fpStrikes: 0, behindTotal: 0, behindBalls: 0, swings: 0, whiffs: 0, bf: 0, gb: 0, ld: 0, fb: 0, games: 0, starts: 0 };
   const startCounts = [], allCounts = [];
   (gameLogs || []).forEach(g => {
     const teamEvents = (g.events || []).filter(e => e.pitcherTeam === team && e.pitcher);
@@ -207,6 +224,8 @@ function pmSeasonProfile(gameLogs, team, name) {
     let gamePitches = 0;
     mine.forEach(e => {
       t.bf++;
+      const bb = glogBattedBallType(e);
+      if (bb === "GB") t.gb++; else if (bb === "LD") t.ld++; else if (bb === "FB") t.fb++;
       (e.pitches || []).forEach((p, idx) => {
         gamePitches++;
         const k = p.type !== "ball";
@@ -228,6 +247,7 @@ function pmSeasonProfile(gameLogs, team, name) {
   t.fpPct = pmPct(t.fpStrikes, t.fpTotal);
   t.behindPct = pmPct(t.behindBalls, t.behindTotal);
   t.whiffPct = pmPct(t.whiffs, t.swings);
+  pmBattedBallPcts(t);
   t.ppb = t.bf ? t.pitches / t.bf : null;
   t.usualExit = pmMedian(startCounts.length ? startCounts : allCounts);
   t.usualExitFrom = startCounts.length ? `${startCounts.length} start${startCounts.length === 1 ? "" : "s"}` : (allCounts.length ? `${allCounts.length} outing${allCounts.length === 1 ? "" : "s"}` : "");
@@ -289,6 +309,18 @@ function pmRenderTiles(today, season) {
     pmTile("WHIFF %", pmFmtPct(today.whiffPct), "season " + pmFmtPct(sv("whiffPct")), d(today.whiffPct, sv("whiffPct"), true), PM_PCT_GAP, faded),
     pmTile("PITCHES / BATTER", pmFmtPpb(today.ppb), "season " + pmFmtPpb(sv("ppb")), d(today.ppb, sv("ppb"), false), PM_PPB_GAP, faded),
     pmTile("LAST 15 STRIKE %", pmFmtPct(today.last15), today.first15 == null ? "first 15: —" : `first 15: ${today.first15}%`, d(today.last15, today.first15, true), 12, today.last15 == null),
+  ].join("");
+}
+
+// GB / LD / FB: shown today vs. season but never flagged OFF/SHARP — a different mix isn't
+// better or worse for him on its own.
+function pmRenderBattedBallTiles(today, season) {
+  const faded = today.bip < PM_BIP_MIN;
+  const seasonTxt = k => (season && season.bip ? `season ${pmFmtPct(season[k])}` : "season —");
+  return [
+    pmTile("GROUND BALL %", pmFmtPct(today.gbPct), seasonTxt("gbPct"), null, PM_PCT_GAP, faded),
+    pmTile("LINE DRIVE %", pmFmtPct(today.ldPct), seasonTxt("ldPct"), null, PM_PCT_GAP, faded),
+    pmTile("FLY BALL %", pmFmtPct(today.fbPct), seasonTxt("fbPct"), null, PM_PCT_GAP, faded),
   ].join("");
 }
 
@@ -399,6 +431,8 @@ function pmRenderPanel(ctx, st, ui) {
           </div>
           <div class="gd-section-label pm-row-between"><span>TODAY vs. SEASON</span><span>${today.pitches < PM_MIN_SAMPLE ? "small sample — numbers firm up at 15 pitches" : `${today.pitches} pitches · ${today.bf} batters`}</span></div>
           <div class="pm-tiles">${pmRenderTiles(today, season)}</div>
+          <div class="gd-section-label pm-row-between"><span>BALLS IN PLAY</span><span>${today.bip < PM_BIP_MIN ? `${today.bip} so far — firms up at ${PM_BIP_MIN}` : `${today.bip} today`}${season && season.bip ? ` · ${season.bip} season` : ""}</span></div>
+          <div class="pm-tiles pm-tiles-3">${pmRenderBattedBallTiles(today, season)}</div>
           ${pmRenderInnings(today, st)}
           ${notesBox}
           ${save}
@@ -437,6 +471,10 @@ function pmSummaryText(p, st, gameLogs, team) {
     `Ball % when behind: ${pct(t.behindPct)}${vs(t.behindPct, "behindPct", pct)} · Whiff %: ${pct(t.whiffPct)}${vs(t.whiffPct, "whiffPct", pct)}`,
     `Pitches/batter: ${pmFmtPpb(t.ppb)}${vs(t.ppb, "ppb", pmFmtPpb)} · Pickoff throws: ${t.pk}`,
   ];
+  if (t.bip) {
+    const sMix = s && s.bip ? ` (season ${pct(s.gbPct)} / ${pct(s.ldPct)} / ${pct(s.fbPct)})` : "";
+    lines.push(`GB / LD / FB: ${pct(t.gbPct)} / ${pct(t.ldPct)} / ${pct(t.fbPct)} on ${t.bip} balls in play${sMix}`);
+  }
   if (inns.length) lines.push("By inning: " + inns.map(k => { const x = t.innings[k]; return `${k}: ${x.s + x.b}p ${pmPct(x.s, x.s + x.b)}% strikes`; }).join(" · "));
   return lines.join("\n");
 }
