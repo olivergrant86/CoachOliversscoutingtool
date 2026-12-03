@@ -77,6 +77,22 @@ function glogHeaderToCode(header) {
 }
 
 const GLOG_HIT_CODES = new Set(["1B", "2B", "3B", "HR"]);
+
+// Batted-ball type for a ball in play: "GB" ground ball, "LD" line drive, "FB" fly ball
+// (pop-ups count as fly balls), or null when it can't be told (bunts, or wording we don't
+// recognize). Reads the play's own wording first, so hits and errors get classified too
+// ("singles on a ground ball", "doubles on a line drive"), then falls back to the out type.
+function glogBattedBallType(e) {
+  if (!e || !e.isBip || e.isBunt || e.code === "SAC") return null;
+  const n = (e.raw || "").toLowerCase();
+  if (/line drive|\blines\b/.test(n)) return "LD";
+  if (/ground ball|\bgrounds\b/.test(n)) return "GB";
+  if (/fly ball|pop fly|pop-up|popup|pop up|\bflies\b|\bpops\b/.test(n)) return "FB";
+  if (e.code === "GB") return "GB";
+  if (e.code === "LO") return "LD";
+  if (["FB", "PU", "SF"].includes(e.code)) return "FB";
+  return null;
+}
 const GLOG_XBH_CODES = new Set(["2B", "3B", "HR"]);
 
 // Turns a pitch-sequence token like "Ball 1" / "Strike 2 swinging" / "Foul" / "In play"
@@ -585,7 +601,8 @@ function aggregatePitchingStats(events, scores, outsLog, wildPitches, steals) {
         pitchesThrown: 0, strikesThrown: 0, swingingStrikes: 0, firstPitchStrikes: 0, firstPitchTotal: 0, WP: 0,
         fpsOuts: 0, fpsWalks: 0, fpsHits: 0, // outcomes of PAs that started with a first-pitch strike
         pitchesPer3OrFewer: 0, // batters retired/walked/hit on 3 pitches or fewer
-        gbAllowed: 0, fbAllowed: 0, ldAllowed: 0,
+        gbAllowed: 0, fbAllowed: 0, ldAllowed: 0, // batted-ball types allowed (see glogBattedBallType)
+        swings: 0, // pitches swung at (swinging strikes + fouls + balls put in play)
         SB: 0, CS: 0, // stolen bases / caught stealing allowed
       };
     }
@@ -616,11 +633,10 @@ function aggregatePitchingStats(events, scores, outsLog, wildPitches, steals) {
     if (e.code === "HBP") t.HBP++;
     if (e.isHit) t.H++;
     if (e.code === "HR") t.HR++;
-    if (e.isBip) {
-      if (e.code === "GB") t.gbAllowed++;
-      if (["FB", "PU"].includes(e.code)) t.fbAllowed++;
-      if (e.code === "LO") t.ldAllowed++;
-    }
+    const bb = glogBattedBallType(e);
+    if (bb === "GB") t.gbAllowed++;
+    if (bb === "FB") t.fbAllowed++;
+    if (bb === "LD") t.ldAllowed++;
     if (pitchList.length <= 3) t.pitchesPer3OrFewer++;
     const firstPitchWasStrike = pitchList[0] && pitchList[0].type !== "ball";
     if (firstPitchWasStrike) {
@@ -632,6 +648,7 @@ function aggregatePitchingStats(events, scores, outsLog, wildPitches, steals) {
       t.pitchesThrown++;
       if (p.type !== "ball") t.strikesThrown++;
       if (p.type === "strike_swinging") t.swingingStrikes++;
+      if (p.swing) t.swings++;
       if (idx === 0) { t.firstPitchTotal++; if (p.type !== "ball") t.firstPitchStrikes++; }
     });
   });

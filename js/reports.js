@@ -1225,6 +1225,43 @@ function renderWorkloadTable(names, seasonPitching, staffData) {
     </div>`;
 }
 
+function renderBattedBallTable(names, seasonPitching) {
+  const totals = { gb: 0, ld: 0, fb: 0, swings: 0, misses: 0, pitches: 0 };
+  const cells = (gb, ld, fb, swings, misses, pitches) => {
+    const bip = gb + ld + fb;
+    const pct = (n, d) => d ? n / d * 100 : null;
+    return `<td>${bip || "-"}</td><td>${fmtPct(pct(gb, bip))}</td><td>${fmtPct(pct(ld, bip))}</td><td>${fmtPct(pct(fb, bip))}</td>
+      <td>${swings || "-"}</td><td>${fmtPct(pct(misses, swings))}</td><td>${fmtPct(pct(misses, pitches))}</td>`;
+  };
+  const rows = names.map(name => {
+    const p = seasonPitching[name];
+    if (!p) return "";
+    const gb = p.gbAllowed || 0, ld = p.ldAllowed || 0, fb = p.fbAllowed || 0;
+    const swings = p.swings || 0, misses = p.swingingStrikes || 0, pitches = p.pitchesThrown || 0;
+    totals.gb += gb; totals.ld += ld; totals.fb += fb; totals.swings += swings; totals.misses += misses; totals.pitches += pitches;
+    return `<tr><td style="text-align:left;font-weight:700;">${name}</td>${cells(gb, ld, fb, swings, misses, pitches)}</tr>`;
+  }).join("");
+  return `
+    <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:14px;">
+      <div style="background:var(--navy);color:#fff;padding:7px 14px;font-weight:700;font-size:.78rem;display:flex;justify-content:space-between;">
+        <span>BATTED BALLS &amp; SWING-AND-MISS</span><span style="font-size:.62rem;color:#e3e7ea;">GB / LD / FB SHARE OF BALLS IN PLAY · WHIFF = MISSES PER SWING</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="margin-top:0;min-width:640px;">
+          <thead><tr>
+            <th>Pitcher</th><th>BIP</th><th>GB%</th><th>LD%</th><th>FB%</th><th>Swings</th><th>Whiff%</th><th>SwStr%</th>
+          </tr></thead>
+          <tbody>
+            ${rows}
+            <tr style="background:#f4f6f8;font-weight:700;">
+              <td style="text-align:left;">Team</td>${cells(totals.gb, totals.ld, totals.fb, totals.swings, totals.misses, totals.pitches)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
 function renderOpponentBoxTable(names, staffData) {
   const rows = [];
   names.forEach(name => {
@@ -1304,12 +1341,15 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
       ${renderStaffTable(rotationNames, seasonPitching, staffData, "ROTATION", "var(--navy)")}
       ${renderStaffTable(bullpenNames, seasonPitching, staffData, "BULLPEN", "var(--navy)")}
       ${renderWorkloadTable(names, seasonPitching, staffData)}
+      ${renderBattedBallTable(names, seasonPitching)}
       ${renderOpponentBoxTable(names, staffData)}
     </div>
     <p class="hint" style="margin-top:6px;">
       R is every run allowed; ER excludes runs that scored in a play where a fielding error was also recorded (a block-level
       estimate, not official scoring — it doesn't trace a run through the whole inning's defensive sequence). ERA uses ER.
       W/L/SV aren't computed — reliably crediting a pitcher of record needs game-state logic this text format doesn't give cleanly, so those stay blank rather than guess.
+      GB/LD/FB% are shares of balls in play read from the play-by-play wording (pop-ups count as fly balls; bunts and plays the log doesn't describe are left out, so BIP can be lower than balls put in play).
+      Whiff% = swinging strikes ÷ swings (swings = swinging strikes + fouls + balls in play). SwStr% = swinging strikes ÷ all pitches.
       Games where the log never explicitly names an early pitcher (only a later substitution) credit the start to the first pitcher actually named, which may occasionally misattribute a start to a reliever.
     </p>`;
 }
