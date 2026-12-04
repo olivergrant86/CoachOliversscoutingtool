@@ -93,6 +93,7 @@ body.gd-focus:not(.gd-menu-open) header.topbar,
 body.gd-focus:not(.gd-menu-open) nav.tabs{display:none;}
 body.gd-focus main{padding:6px 8px 0; margin-top:0;}
 body.gd-focus footer{display:none;}
+body.gd-focus .shared-notice{display:none !important;}
 
 .gd-topbar{
   position:sticky; top:0; z-index:6; display:flex; align-items:center; gap:8px;
@@ -404,3 +405,16 @@ body.gd-focus footer{display:none;}
   .gd-strip{flex-wrap:wrap; row-gap:3px;}
   .gd-slotchip{flex:1 0 18%; min-height:48px;}
 }
+
+/* ---------- sharing / admin ---------- */
+.shared-notice{background:#eef4fb;color:#1f3b57;border-bottom:1px solid #c9d9ea;padding:8px 20px;font-size:.88rem;}
+.adm-pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.78rem;font-weight:600;}
+.adm-pill.ok{background:#e3f3ea;color:#1f6b43;}
+.adm-pill.wait{background:#fdf1dc;color:#8a5a00;}
+.adm-pill.admin{background:#e6ebf5;color:#22345a;margin-left:4px;}
+.adm-level{display:inline-flex;border:1px solid #c5ced8;border-radius:8px;overflow:hidden;}
+.adm-level button{border:0;background:#fff;padding:6px 12px;font-size:.85rem;cursor:pointer;color:#33414e;}
+.adm-level button + button{border-left:1px solid #c5ced8;}
+.adm-level button.on{background:var(--navy2,#1f3b57);color:#fff;font-weight:600;}
+.adm-level button:disabled{opacity:.5;cursor:default;}
+@media (pointer:coarse){ .adm-level button{min-height:40px;padding:8px 14px;} }

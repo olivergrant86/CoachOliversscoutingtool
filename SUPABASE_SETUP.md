@@ -170,6 +170,39 @@ email), click the `approved` cell, and toggle it to `true`. They'll
 get access the next time they load the page or log in — no restart or
 redeploy needed on your end.
 
+## 4c. Admin and team sharing (added December 2026)
+
+The app no longer keeps everything in one `scouting_data` row per account. Each team is now its
+own row, so a team can be shared with other accounts. `scouting_data` is left in place, read-only,
+as a backup of the data from before the switch.
+
+| Table | What it holds |
+|---|---|
+| `opponents` | One row per team: `owner_id`, `owner_email`, `name`, `data` (games, logs…), `version` |
+| `opponent_access` | `opponent_id`, `user_id`, `can_edit` — who a team is shared with |
+| `player_notes` | One row per note: `opponent_id`, `note_key` ("Team\|Player"), `text`, `author_id`, `author_email` |
+| `profiles.is_admin` | `true` for admin accounts |
+
+Who can do what (enforced by Row Level Security, not just the app):
+
+- **Owner** (made the team): everything, including rename and delete.
+- **Admin** (`profiles.is_admin = true`): everything on every team, approve accounts, share teams (Admin tab).
+- **Edit access**: read, import games, Undo, Re-run, change game dates. Cannot rename or delete.
+- **View access**: read every report. Cannot change games.
+- Everyone who can see a team can read and add its notes. You can edit or delete your own
+  notes; the owner and admins can edit or delete any note on that team.
+- Unapproved accounts see nothing, even if a team was shared with them.
+
+Every save checks `version`. If another coach saved the same team first, the save is refused
+and the app asks you to reload, so nobody's games get overwritten.
+
+To make another account an admin: Table Editor → `profiles` → set `is_admin` to `true`.
+
+The helper functions are `scout_is_approved()`, `scout_is_admin()`, `scout_can_view(id)`,
+`scout_can_edit(id)` and `scout_can_manage(id)`. Triggers `scout_opponents_guard` (bumps
+`version`; blocks renames by non-owners) and `scout_notes_guard` (stamps the author) are in the
+migrations `scout_sharing_admin` and `scout_opponents_select_owner_direct`.
+
 ## 5. Push the code changes and redeploy
 
 Commit and push the updated files (`index.html`, `js/storage.js`,

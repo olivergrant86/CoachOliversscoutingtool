@@ -8,7 +8,9 @@
  *     also add, edit, and delete.
  *
  * Saved notes live on the opponent record (opp.playerNotes) in the cloud data:
- *     { "Team Name|C Davis": [ { id, text, at, source, editedAt? }, ... ] }
+ *     { "Team Name|C Davis": [ { id, text, at, source, editedAt?, author?, authorId? }, ... ] }
+ * In the cloud each note is its own row in the player_notes table (storage.js turns the rows into
+ * this shape), shared by everyone the team is shared with and labeled with who wrote it.
  * They are keyed by team + player name, so a "J Smith" on one team never mixes with a
  * "J Smith" on another. Each note is its own dated entry; nothing is ever merged or overwritten,
  * which is what makes saving them safe.
@@ -35,6 +37,12 @@ function pnFormatDate(iso) {
   const d = new Date(iso);
   if (!iso || Number.isNaN(d.getTime())) return "Undated";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+// "jimmy.miller@duncanps.org" -> "jimmy.miller" — short enough for a phone, still clear who wrote it.
+function pnAuthorLabel(email) {
+  const e = String(email || "");
+  return e.includes("@") ? e.slice(0, e.indexOf("@")) : e;
 }
 
 /* ===================== saved notes ===================== */
@@ -132,7 +140,7 @@ function pnRenderSheet(o) {
     ? `<div class="gd-sheet-label">EARLIER NOTES ON HIM (${o.saved.length})</div>` +
       o.saved.map(e => `
         <div class="gd-sheet-note">
-          <div class="gd-sheet-date">${pnEsc(pnFormatDate(e.at))}</div>
+          <div class="gd-sheet-date">${pnEsc(pnFormatDate(e.at))}${e.author ? " · " + pnEsc(pnAuthorLabel(e.author)) : ""}</div>
           ${pnRenderEntryText(e.text)}
         </div>`).join("")
     : `<p class="hint" style="margin:10px 0 0;">No saved notes on ${pnEsc(o.player)} yet.</p>`;
@@ -202,7 +210,9 @@ function pnRenderPage(o) {
           <div class="pn-card-head"><span>${pnEsc(g.player)}</span><span class="pn-count">${g.entries.length} note${g.entries.length === 1 ? "" : "s"}</span></div>
           <div class="pn-card-body">
             ${g.entries.map(e => {
-              const meta = `${pnEsc(pnFormatDate(e.at))}${e.source === "gameday" ? " · from Game Day" : e.source === "pitcher" ? " · from Pitcher Mode" : ""}${e.editedAt ? " · edited" : ""}`;
+              const by = o.showAuthors && e.author ? ` · ${pnEsc(pnAuthorLabel(e.author))}` : "";
+              const mayChange = !o.canChange || o.canChange(e);
+              const meta = `${pnEsc(pnFormatDate(e.at))}${by}${e.source === "gameday" ? " · from Game Day" : e.source === "pitcher" ? " · from Pitcher Mode" : ""}${e.editedAt ? " · edited" : ""}`;
               if (o.editingId === e.id) {
                 return `
                   <div class="pn-entry">
@@ -218,10 +228,10 @@ function pnRenderPage(o) {
                 <div class="pn-entry">
                   <div class="pn-meta">${meta}</div>
                   ${pnRenderEntryText(e.text)}
-                  <div class="pn-actions">
+                  ${mayChange ? `<div class="pn-actions">
                     <button class="btn small" data-pn="edit" data-id="${pnEsc(e.id)}"${o.busy ? " disabled" : ""}>Edit</button>
                     <button class="btn small" data-pn="delete" data-id="${pnEsc(e.id)}"${o.busy ? " disabled" : ""}>Delete</button>
-                  </div>
+                  </div>` : ""}
                 </div>`;
             }).join("")}
           </div>

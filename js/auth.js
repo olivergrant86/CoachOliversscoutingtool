@@ -2,9 +2,8 @@
  *
  * Shows #authGate until someone is signed in. Once signed in, checks their
  * `profiles.approved` flag: if not approved yet, shows #pendingApproval
- * instead of the app. Approval itself happens outside this app entirely —
- * a coach flips `approved` to true for that user's row in Supabase's Table
- * Editor. This is enforced server-side too (see the RLS policies in
+ * instead of the app. An admin (profiles.is_admin) approves accounts from the
+ * Admin tab, or by flipping `approved` in Supabase's Table Editor. This is enforced server-side too (see the RLS policies in
  * SUPABASE_SETUP.md), not just here in the UI — an unapproved user's
  * requests to read/write scouting_data are rejected by Postgres itself,
  * regardless of what this client-side code does.
@@ -34,7 +33,7 @@ async function handleAuthenticated() {
 
   const { data: profile, error } = await supabaseClient
     .from("profiles")
-    .select("approved")
+    .select("approved, is_admin")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -52,6 +51,8 @@ async function handleAuthenticated() {
     return;
   }
 
+  scoutSetUser({ id: user.id, email: user.email, isAdmin: !!profile.is_admin }); // storage.js
+  if (typeof adminSetVisible === "function") adminSetVisible(!!profile.is_admin);
   showScreen("appRoot");
   const label = document.getElementById("currentUserLabel");
   if (label) label.textContent = user.email;

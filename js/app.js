@@ -10,13 +10,28 @@ function currentOpponent() {
   return state.opponents[state.currentOpponentId] || null;
 }
 
+// Permissions for a team (see storage.js). A team made on this device before its first save
+// has no _meta yet — it's yours, so everything is allowed.
+function oppCan(opp, what) {
+  if (!opp) return false;
+  return !opp._meta || !!opp._meta[what];
+}
+function oppCanEdit(opp) { return oppCan(opp, "canEdit"); }
+function oppCanManage(opp) { return oppCan(opp, "canManage"); }
+function oppViewOnlyMsg(opp) {
+  const who = opp && opp._meta && opp._meta.ownerEmail ? opp._meta.ownerEmail : "another coach";
+  return `This team was shared with you by ${who} as view-only, so you can't change its games.`;
+}
+
 function persist() {
   saveState(state).catch(err => {
     console.warn("Couldn't save to your account:", err);
     const banner = document.getElementById("storageWarning");
     if (banner) {
       banner.style.display = "block";
-      banner.innerHTML = "⚠️ Couldn't save your changes — check your internet connection. (" + (err.message || err) + ")";
+      banner.textContent = err && err.conflict
+        ? "⚠️ " + err.message
+        : "⚠️ Couldn't save your changes — check your internet connection. (" + ((err && err.message) || err) + ")";
     }
   });
 }
@@ -25,7 +40,13 @@ function persist() {
 // sign-in as a different user. Loads that user's data from Supabase, then renders.
 async function initAppState() {
   state = await loadState();
+  const banner = document.getElementById("storageWarning");
+  if (banner && scoutLoadFailed) {
+    banner.style.display = "block";
+    banner.textContent = "⚠️ Couldn't load your teams from the server — check your internet connection and reload the page. Nothing will be saved until they load.";
+  }
   renderAll();
+  if (typeof renderAdmin === "function") renderAdmin();
 }
 
 /* ---------- Opponent picker ---------- */
@@ -36,7 +57,10 @@ function refreshOpponentPicker() {
   Object.values(state.opponents).forEach(opp => {
     const opt = document.createElement("option");
     opt.value = opp.id;
-    opt.textContent = opp.name;
+    const m = opp._meta;
+    opt.textContent = m && m.shared
+      ? `${opp.name} — ${m.ownerEmail || "shared"}${m.canEdit ? "" : " (view only)"}`
+      : opp.name;
     if (opp.id === state.currentOpponentId) opt.selected = true;
     picker.appendChild(opt);
   });
@@ -62,6 +86,7 @@ el("btnAddOpponent").addEventListener("click", () => {
 el("btnEditOpponent").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) { alert("Select an opponent first."); return; }
+  if (!oppCanManage(opp)) { alert("Only the team's owner or an admin can rename it."); return; }
   const name = prompt("Rename opponent:", opp.name);
   if (name === null) return; // cancelled
   if (!name.trim()) { alert("Name can't be blank."); return; }
@@ -74,7 +99,9 @@ el("btnEditOpponent").addEventListener("click", () => {
 el("btnDeleteOpponent").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) return;
-  if (!confirm(`Delete "${opp.name}" and all its processed games? This can't be undone.`)) return;
+  if (!oppCanManage(opp)) { alert("Only the team's owner or an admin can delete it."); return; }
+  const shareNote = opp._meta && !opp._meta.isOwner ? ` It belongs to ${opp._meta.ownerEmail || "another coach"} and will be deleted for everyone.` : "";
+  if (!confirm(`Delete "${opp.name}" and all its processed games?${shareNote} This can't be undone.`)) return;
   delete state.opponents[opp.id];
   state.currentOpponentId = null;
   persist();
@@ -100,6 +127,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     if (onGameDay) { window.scrollTo(0, 0); renderGameDay(); }
     if (onPitcher) { window.scrollTo(0, 0); renderPitcherMode(); }
     if (btn.dataset.tab === "gclog") { renderGcGamesTable(); renderGcReports(); }
+    if (btn.dataset.tab === "admin" && typeof renderAdmin === "function") renderAdmin();
   });
 });
 
@@ -278,6 +306,7 @@ function gcParseDisambigInput(text) {
 el("btnParseGcLog").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) { alert("Select or add an opponent first (top right)."); return; }
+  if (!oppCanEdit(opp)) { el("gcMsg").textContent = oppViewOnlyMsg(opp); return; }
   const rawText = el("gcInput").value;
   if (!rawText.trim()) { el("gcMsg").textContent = "Paste a game log first."; return; }
 
@@ -354,6 +383,7 @@ el("btnParseGcLog").addEventListener("click", () => {
 el("btnUndoLastGcGame").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp || !opp.gameLogs || !opp.gameLogs.length) return;
+  if (!oppCanEdit(opp)) { alert(oppViewOnlyMsg(opp)); return; }
   if (!confirm("Remove the most recently imported game from this opponent's season?")) return;
   opp.gameLogs.pop();
   persist();
@@ -367,6 +397,7 @@ el("btnRerunGames").addEventListener("click", () => {
     el("gcRerunMsg").textContent = "No games imported yet for this opponent.";
     return;
   }
+  if (!oppCanEdit(opp)) { el("gcRerunMsg").textContent = oppViewOnlyMsg(opp); return; }
 
   const rerunnable = opp.gameLogs.filter(g => g.rawText);
   const notRerunnable = opp.gameLogs.length - rerunnable.length;
@@ -403,6 +434,7 @@ function renderGcGamesTable() {
   tbody.innerHTML = "";
   if (!opp) return;
   const games = opp.gameLogs || [];
+  const canEdit = oppCanEdit(opp);
 
   // Sort by game date (most recent first) so games show up in chronological order
   // regardless of the order they were imported in. Games with no detected/entered
@@ -419,9 +451,9 @@ function renderGcGamesTable() {
     const tr = document.createElement("tr");
     const d = new Date(g.processedAt);
     tr.innerHTML = `<td>${i + 1}</td>` +
-      `<td><input type="date" data-edit-game-date="${g.id}" value="${g.gameDate || ""}" style="font-size:.85rem;padding:2px 4px;" /></td>` +
+      `<td><input type="date" data-edit-game-date="${g.id}" value="${g.gameDate || ""}"${canEdit ? "" : " disabled"} style="font-size:.85rem;padding:2px 4px;" /></td>` +
       `<td>${d.toLocaleString()}</td><td>${g.homeTeamName || "—"}</td><td>${g.visitorTeamName || "—"}</td><td>${g.events.length}</td>` +
-      `<td><button class="btn small danger" data-delete-game="${g.id}">Delete</button></td>`;
+      (canEdit ? `<td><button class="btn small danger" data-delete-game="${g.id}">Delete</button></td>` : `<td></td>`);
     tbody.appendChild(tr);
   });
 
@@ -870,20 +902,19 @@ function gcPnSaved() {
 }
 
 function gcPnErrorText(err) {
+  if (err && err.message === "NOT_YOURS") return "You can only edit or delete notes you wrote (the team's owner and admins can change any note).";
   if (err && err.message === "NO_OPP") return "This opponent isn't in your saved data yet, so the note couldn't be saved. Your draft is still on this device.";
   return "Couldn't reach the server, so nothing was saved. Your notes are still safe on this device — try again when you have signal.";
 }
 
-// Re-reads the latest saved data, applies the change to it, and writes it back.
+// Sends one change (add / edit / delete) to the shared notes table, then refreshes this page's
+// copy with the server's — which also brings in notes other coaches have added.
 async function gcPnCommit(oppId, mutate) {
-  const fresh = await loadStateStrict();        // throws if the server can't be reached -> nothing is written
-  const opp = fresh && fresh.opponents && fresh.opponents[oppId];
-  if (!opp) throw new Error("NO_OPP");
-  if (!opp.playerNotes || typeof opp.playerNotes !== "object") opp.playerNotes = {};
-  mutate(opp.playerNotes);
-  await saveState(fresh);
-  const mine = state.opponents[oppId];          // keep this page's copy in step
-  if (mine) mine.playerNotes = opp.playerNotes;
+  const mine = state.opponents[oppId];
+  if (!mine) throw new Error("NO_OPP");
+  if (!mine._meta) await saveState(state);      // a team made moments ago must exist on the server first
+  const fresh = await scoutCommitNotes(oppId, mine.playerNotes || {}, mutate);
+  if (state.opponents[oppId]) state.opponents[oppId].playerNotes = fresh;
 }
 
 // Turns drafts into saved notes. Returns how many were saved. A draft is only cleared if it
@@ -927,6 +958,8 @@ function renderGcNotesPage() {
   el("gcNotesHolder").innerHTML = pnRenderPage({
     team, roster,
     playerNotes: gcPnSaved(),
+    canChange: entry => !!(scoutUser && entry.authorId === scoutUser.id) || oppCanManage(state.opponents[oppId]),
+    showAuthors: true,
     drafts: key === gcPnDraftKey ? gcPnDrafts : gcPnLoadDrafts(key),
     editingId: gcPnUi.editingId, msg: gcPnUi.msg, busy: gcPnUi.busy,
   });
@@ -1375,8 +1408,32 @@ el("btnPrintPositioningCard").addEventListener("click", () => printGameCard("pos
 
 /* ---------- Init ---------- */
 
+// Greys out what this account can't do on the selected team (the server refuses it anyway).
+function applyPermissionGates() {
+  const opp = currentOpponent();
+  const canEdit = !opp || oppCanEdit(opp);
+  const canManage = !opp || oppCanManage(opp);
+  ["btnParseGcLog", "btnUndoLastGcGame", "btnRerunGames"].forEach(id => { el(id).disabled = !canEdit; });
+  el("gcInput").disabled = !canEdit;
+  el("btnEditOpponent").disabled = !canManage;
+  el("btnDeleteOpponent").disabled = !canManage;
+  const box = el("sharedTeamNotice");
+  if (!box) return;
+  const m = opp && opp._meta;
+  if (m && m.shared) {
+    box.style.display = "";
+    box.textContent = m.canEdit
+      ? `Shared with you by ${m.ownerEmail || "another coach"} — you can import games, undo and re-run. Only the owner or an admin can rename or delete this team. Notes are shared with everyone who has this team.`
+      : `Shared with you by ${m.ownerEmail || "another coach"} — view only. You can read every report and add notes; notes are shared with everyone who has this team.`;
+  } else {
+    box.style.display = "none";
+    box.textContent = "";
+  }
+}
+
 function renderAll() {
   refreshOpponentPicker();
+  applyPermissionGates();
   renderGcGamesTable();
   renderGcReports();
 }
