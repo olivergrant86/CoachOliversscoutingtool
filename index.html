@@ -143,6 +143,7 @@
       <button class="gctab-btn" data-gctab="spray">Spray Chart</button>
       <button class="gctab-btn" data-gctab="card">Player Card</button>
       <button class="gctab-btn" data-gctab="swingdec">Swing Decisions</button>
+      <button class="gctab-btn" data-gctab="offense">Offensive Scout Report</button>
       <button class="gctab-btn" data-gctab="pitching">Pitching Scout Report</button>
       <button class="gctab-btn" data-gctab="tendencies">Team Tendencies</button>
       <button class="gctab-btn" data-gctab="trends">Performance Trends</button>
@@ -198,6 +199,11 @@
         <select id="gcSwingDecPicker"><option value="">— none —</option></select>
       </div>
       <div id="gcSwingDecHolder"></div>
+    </div>
+
+    <div id="gctab-offense" class="rtab-panel">
+      <div class="row"><button id="btnPrintOffense" class="btn small">Print to PDF</button></div>
+      <div id="gcOffenseHolder"></div>
     </div>
 
     <div id="gctab-pitching" class="rtab-panel">
@@ -285,6 +291,7 @@
 <script src="js/storage.js"></script>
 <script src="js/gamelog-parser.js"></script>
 <script src="js/reports.js"></script>
+<script src="js/offense.js"></script>
 <script src="js/gameday.js"></script>
 <script src="js/notes.js"></script>
 <script src="js/pitchermode.js"></script>

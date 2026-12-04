@@ -1149,6 +1149,7 @@ function renderGcReports() {
   if (!selectedTeam) {
     pitchHolder.innerHTML = `<p class="hint">Select a specific team from the Team filter above to see its pitching staff report.</p>`;
     tendenciesHolder.innerHTML = `<p class="hint">Select a specific team from the Team filter above to see its team tendencies.</p>`;
+    el("gcOffenseHolder").innerHTML = `<p class="hint">Select a specific team from the Team filter above to see its offensive scout report.</p>`;
     trendsHolder.innerHTML = `<p class="hint">Select a specific team from the Team filter above to see its performance trends.</p>`;
     gcPnPage = null; el("gcNotesHolder").innerHTML = `<p class="hint">Select a specific team from the Team filter above to see its notes.</p>`;
   } else {
@@ -1163,6 +1164,11 @@ function renderGcReports() {
       : `<p class="hint">No pitching data recorded yet for ${selectedTeam}.</p>`;
 
     const teamTotalsArray = allTotalsArray.filter(t => t.team === selectedTeam);
+    const teamBatEvents = allEvents.filter(e => e.team === selectedTeam);
+    el("gcOffenseHolder").innerHTML = teamBatEvents.length
+      ? renderOffenseScoutReport(selectedTeam, computeTeamOffense(teamBatEvents, allSteals.filter(s => s.team === selectedTeam),
+          allScores.filter(s => s.team === selectedTeam), staffData.totalGames, teamTotalsArray))
+      : `<p class="hint">No hitting data recorded yet for ${selectedTeam}.</p>`;
     tendenciesHolder.innerHTML = teamTotalsArray.length
       ? renderTeamTendencies(selectedTeam, computeTeamTendencies(teamTotalsArray, seasonPitching, staffData.totalGames))
         + `<div style="margin-top:16px;">${renderCurrentPerformance(computeTeamCurrentPerformance(teamTotalsArray))}${renderTopPerformers(computeTopPerformers(teamTotalsArray))}</div>`
@@ -1302,6 +1308,7 @@ printPanel("btnPrintDamage", "gcDamageHolder", "Damage Report", () => !lastGcTot
 printPanel("btnPrintSpray", "gcSprayChartHolder", "Spray Chart", () => !lastGcTotalsArray.length);
 printPanel("btnPrintCard", "gcPlayerCardHolder", "Player Card", () => !lastGcTotalsArray.length);
 printPanel("btnPrintSwingDec", "gcSwingDecHolder", "Swing Decisions", () => !lastGcTotalsArray.length);
+printPanel("btnPrintOffense", "gcOffenseHolder", "Offensive Scout Report", () => !lastGcTotalsArray.length);
 printPanel("btnPrintPitching", "gcPitchingReportHolder", "Pitching Scout Report", () => !lastGcTotalsArray.length);
 printPanel("btnPrintTendencies", "gcTendenciesHolder", "Team Tendencies", () => !lastGcTotalsArray.length);
 printPanel("btnPrintTrends", "gcTrendsHolder", "Performance Trends", () => !lastGcTotalsArray.length);
@@ -1319,6 +1326,7 @@ el("btnPrintPacket").addEventListener("click", () => {
     { title: "Spray Chart", html: el("gcSprayChartHolder").innerHTML },
     { title: "Player Card", html: el("gcPlayerCardHolder").innerHTML },
     { title: "Swing Decisions", html: el("gcSwingDecHolder").innerHTML },
+    { title: "Offensive Scout Report", html: el("gcOffenseHolder").innerHTML },
     { title: "Pitching Scout Report", html: el("gcPitchingReportHolder").innerHTML },
     { title: "Team Tendencies", html: el("gcTendenciesHolder").innerHTML },
     { title: "Performance Trends", html: el("gcTrendsHolder").innerHTML },
