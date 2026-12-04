@@ -1183,21 +1183,23 @@ function renderStaffTable(names, seasonPitching, staffData, title, headerColor) 
 }
 
 function renderWorkloadTable(names, seasonPitching, staffData) {
-  let totals = { GS: 0, relief: 0, BF: 0, P: 0, strikes: 0, WP: 0, HBP: 0 };
+  let totals = { GS: 0, relief: 0, BF: 0, P: 0, strikes: 0, WP: 0, HBP: 0, fps: 0, fpTotal: 0 };
   const rows = names.map(name => {
     const p = seasonPitching[name];
     if (!p) return "";
     const gs = staffData.gsCounts[name] || 0, relief = staffData.reliefCounts[name] || 0;
     const strikePct = pitchStrikePct(p.strikesThrown, p.pitchesThrown);
     const ballPct = strikePct == null ? null : 100 - strikePct;
+    const fpsPct = pitchStrikePct(p.firstPitchStrikes || 0, p.firstPitchTotal || 0);
     const pPerSp = gs ? (p.pitchesThrown / gs) : null;
     const pPerBf = p.battersFaced ? (p.pitchesThrown / p.battersFaced) : null;
     totals.GS += gs; totals.relief += relief; totals.BF += p.battersFaced; totals.P += p.pitchesThrown;
     totals.strikes += p.strikesThrown; totals.WP += p.WP; totals.HBP += p.HBP;
+    totals.fps += p.firstPitchStrikes || 0; totals.fpTotal += p.firstPitchTotal || 0;
     return `<tr>
       <td style="text-align:left;font-weight:700;">${name}</td>
       <td>${gs || "-"}</td><td>${relief || "-"}</td><td>${p.battersFaced}</td><td>${p.pitchesThrown}</td>
-      <td>${fmtPct(strikePct)}</td><td>${fmtPct(ballPct)}</td>
+      <td>${fmtPct(strikePct)}</td><td>${fmtPct(ballPct)}</td><td>${fmtPct(fpsPct)}</td>
       <td>${fmt1(pPerSp)}</td><td>${fmt2(pPerBf)}</td>
       <td>${p.WP || "-"}</td><td>${p.HBP || "-"}</td><td>-</td><td>-</td><td>-</td>
     </tr>`;
@@ -1211,14 +1213,14 @@ function renderWorkloadTable(names, seasonPitching, staffData) {
       <div style="overflow-x:auto;">
         <table class="data-table" style="margin-top:0;min-width:900px;">
           <thead><tr>
-            <th>Pitcher</th><th>GS</th><th>Relief</th><th>BF</th><th>#P</th><th>S%</th><th>Ball%</th>
+            <th>Pitcher</th><th>GS</th><th>Relief</th><th>BF</th><th>#P</th><th>S%</th><th>Ball%</th><th title="First-pitch strike %: share of batters who got a strike (called, swinging, foul or put in play) on the first pitch">FPS%</th>
             <th>P/SP</th><th>P/BF</th><th>WP</th><th>HBP</th><th>W</th><th>L</th><th>SV</th>
           </tr></thead>
           <tbody>
             ${rows}
             <tr style="background:#f4f6f8;font-weight:700;">
               <td style="text-align:left;">Team</td><td>${totals.GS}</td><td>${totals.relief}</td><td>${totals.BF}</td><td>${totals.P}</td>
-              <td>${fmtPct(totalStrikePct)}</td><td>${fmtPct(totalStrikePct == null ? null : 100 - totalStrikePct)}</td>
+              <td>${fmtPct(totalStrikePct)}</td><td>${fmtPct(totalStrikePct == null ? null : 100 - totalStrikePct)}</td><td>${fmtPct(pitchStrikePct(totals.fps, totals.fpTotal))}</td>
               <td>-</td><td>-</td><td>${totals.WP || "-"}</td><td>${totals.HBP || "-"}</td><td>-</td><td>-</td><td>-</td>
             </tr>
           </tbody>
@@ -1298,16 +1300,17 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
   const rotationNames = names.filter(n => (staffData.gsCounts[n] || 0) > 0);
   const bullpenNames = names.filter(n => (staffData.gsCounts[n] || 0) === 0);
 
-  let teamOuts = 0, teamH = 0, teamR = 0, teamER = 0, teamBB = 0, teamK = 0, teamPitches = 0, teamStrikes = 0;
+  let teamOuts = 0, teamH = 0, teamR = 0, teamER = 0, teamBB = 0, teamK = 0, teamPitches = 0, teamStrikes = 0, teamFps = 0, teamFpTotal = 0;
   names.forEach(n => {
     const p = seasonPitching[n];
     teamOuts += p.outs; teamH += p.H; teamR += p.R; teamER += p.ER; teamBB += p.BB; teamK += p.K;
     teamPitches += p.pitchesThrown; teamStrikes += p.strikesThrown;
+    teamFps += p.firstPitchStrikes || 0; teamFpTotal += p.firstPitchTotal || 0;
   });
   const teamStrikePct = pitchStrikePct(teamStrikes, teamPitches);
 
   const summaryBox = (label, value) => `
-    <div style="flex:1 0 76px;text-align:center;padding:10px 4px;border-right:1px solid rgba(255,255,255,.12);">
+    <div style="flex:1 0 68px;text-align:center;padding:10px 4px;border-right:1px solid rgba(255,255,255,.12);">
       <div style="font-size:.62rem;color:#cfd9e2;letter-spacing:.03em;">${label}</div>
       <div style="font-size:1.15rem;font-weight:800;">${value}</div>
     </div>`;
@@ -1336,6 +1339,7 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
       ${summaryBox("BB/7 IP", fmt1(pitchBB7(teamBB, teamOuts)))}
       ${summaryBox("K/BB", fmt1(pitchKBB(teamK, teamBB)))}
       ${summaryBox("S%", fmtPct(teamStrikePct))}
+      ${summaryBox("FPS%", fmtPct(pitchStrikePct(teamFps, teamFpTotal)))}
       ${summaryBox("IP", pitchIpDisplay(teamOuts))}
       ${summaryBox("G", staffData.totalGames)}
     </div>
@@ -1351,6 +1355,7 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
       estimate, not official scoring — it doesn't trace a run through the whole inning's defensive sequence). ERA uses ER.
       W/L/SV aren't computed — reliably crediting a pitcher of record needs game-state logic this text format doesn't give cleanly, so those stay blank rather than guess.
       GB/LD/FB% are shares of balls in play read from the play-by-play wording (pop-ups count as fly balls; bunts and plays the log doesn't describe are left out, so BIP can be lower than balls put in play).
+      FPS% (first-pitch strike %) = batters who got a strike on the first pitch — called, swinging, foul or put in play — ÷ batters faced with a pitch sequence.
       Whiff% = swinging strikes ÷ swings (swings = swinging strikes + fouls + balls in play). SwStr% = swinging strikes ÷ all pitches.
       Games where the log never explicitly names an early pitcher (only a later substitution) credit the start to the first pitcher actually named, which may occasionally misattribute a start to a reliever.
     </p>`;
