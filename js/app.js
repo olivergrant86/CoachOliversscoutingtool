@@ -121,11 +121,13 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     // Menu button on the Game Day top bar brings them back. Leaving Game Day restores them.
     const onGameDay = btn.dataset.tab === "gameday";
     const onPitcher = btn.dataset.tab === "pitcher";
-    document.body.classList.toggle("gd-focus", onGameDay || onPitcher);
+    const onQab = btn.dataset.tab === "qab";
+    document.body.classList.toggle("gd-focus", onGameDay || onPitcher || onQab);
     document.body.classList.remove("gd-menu-open");
     gcGdSyncMenuButton();
     if (onGameDay) { window.scrollTo(0, 0); renderGameDay(); }
     if (onPitcher) { window.scrollTo(0, 0); renderPitcherMode(); }
+    if (onQab && typeof qabOpen === "function") { window.scrollTo(0, 0); qabOpen(); }
     if (btn.dataset.tab === "gclog") { renderGcGamesTable(); renderGcReports(); }
     if (btn.dataset.tab === "admin" && typeof renderAdmin === "function") renderAdmin();
   });
@@ -573,7 +575,7 @@ el("gcGdTeamPicker").addEventListener("change", () => {
 
 function gcGdSyncMenuButton() {
   const open = document.body.classList.contains("gd-menu-open");
-  ["btnGdMenu", "btnPmMenu"].forEach(id => {
+  ["btnGdMenu", "btnPmMenu", "btnQabMenu"].forEach(id => {
     const btn = el(id);
     if (!btn) return;
     btn.textContent = open ? "✕ Menu" : "☰ Menu";

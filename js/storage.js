@@ -281,6 +281,31 @@ async function scoutAdminSetApproved(userId, approved) {
   if (!data || !data.length) throw new Error("The server didn't accept that change.");
 }
 
+/* ---------- quality at-bat charts (qab.js) ---------- */
+
+async function scoutQabList() {
+  if (!scoutUser) throw new Error("Not signed in.");
+  const { data, error } = await supabaseClient.from("qab_games")
+    .select("id, game_date, opponent, data").eq("owner_id", scoutUser.id).order("game_date", { ascending: true });
+  if (error) throw error;
+  return (data || []).map(r => Object.assign({}, r.data || {}, { id: r.id, date: r.game_date, opponent: r.opponent }));
+}
+
+async function scoutQabSave(game) {
+  if (!scoutUser) throw new Error("Not signed in.");
+  const row = {
+    id: game.id, owner_id: scoutUser.id, game_date: game.date, opponent: game.opponent || "",
+    data: { goal: game.goal, lineup: game.lineup, abs: game.abs },
+  };
+  const { error } = await supabaseClient.from("qab_games").upsert(row, { onConflict: "id" });
+  if (error) throw error;
+}
+
+async function scoutQabDelete(id) {
+  const { error } = await supabaseClient.from("qab_games").delete().eq("id", id);
+  if (error) throw error;
+}
+
 function newOpponent(name) {
   return {
     id: "opp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),

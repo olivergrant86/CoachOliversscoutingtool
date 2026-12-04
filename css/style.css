@@ -418,3 +418,77 @@ body.gd-focus .shared-notice{display:none !important;}
 .adm-level button.on{background:var(--navy2,#1f3b57);color:#fff;font-weight:600;}
 .adm-level button:disabled{opacity:.5;cursor:default;}
 @media (pointer:coarse){ .adm-level button{min-height:40px;padding:8px 14px;} }
+
+/* ---------- QAB tab (qab.js) ---------- */
+.qab-topbar-title{flex:1 1 auto; min-width:0; font-weight:800; font-size:1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.qab-root{display:flex; flex-direction:column; gap:8px; max-width:760px; margin:0 auto;}
+.qab-k{font-size:.7rem; letter-spacing:.08em; color:var(--muted);}
+.qab-head{background:#000; color:#fff; border-radius:10px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;}
+.qab-head .qab-k{color:#d5dce2;}
+.qab-title{font-size:1.25rem; font-weight:800; line-height:1.15; overflow-wrap:anywhere;}
+.qab-strip{display:flex; gap:4px; overflow-x:auto; padding-bottom:2px; -webkit-overflow-scrolling:touch;}
+.qab-chip{flex:1 0 64px; max-width:110px; min-height:52px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text); padding:3px 4px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; font:inherit; touch-action:manipulation;}
+.qab-chip .n{font-size:.62rem; font-weight:800; opacity:.65;}
+.qab-chip .nm{font-weight:700; font-size:.76rem; line-height:1.15; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.qab-chip .res{font-size:.68rem; font-weight:700;}
+.qab-chip.current{background:var(--danger); color:#fff; border-color:var(--danger);}
+.qab-hitter{background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;}
+.qab-name{font-size:1.45rem; font-weight:800; line-height:1.1; overflow-wrap:anywhere;}
+.qab-count{text-align:right; flex:0 0 auto;}
+.qab-count-v{font-size:1.9rem; font-weight:900; line-height:1;}
+.qab-count-s{font-size:.78rem; color:var(--muted);}
+.qab-pad{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px;}
+.qab-pad .qab-pitch{min-height:64px; font-size:1.05rem;}
+.qab-padrow{display:flex; gap:6px; flex-wrap:wrap;}
+.qab-padrow .gd-btn{flex:1 1 0; min-width:0; white-space:nowrap;}
+.qab-review{background:#fff; border:1px solid var(--border); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:12px;}
+.qab-review-head{display:flex; justify-content:space-between; align-items:flex-end; gap:8px;}
+.qab-review-end{font-size:1.2rem; font-weight:800;}
+.qab-review-pc{font-size:.9rem; font-weight:700; color:var(--muted);}
+.qab-q{display:flex; flex-direction:column; gap:6px;}
+.qab-q-l{font-size:.75rem; font-weight:800; letter-spacing:.08em; color:var(--muted);}
+.qab-opts{display:grid; gap:8px;}
+.qab-opts.two{grid-template-columns:repeat(2, minmax(0,1fr));}
+.qab-opts.three{grid-template-columns:repeat(3, minmax(0,1fr));}
+.qab-opt{min-height:50px; border-radius:10px; border:1px solid var(--border); background:#f4f6f8; color:var(--text); font:inherit; font-size:1rem; font-weight:700; cursor:pointer; padding:4px 6px; touch-action:manipulation;}
+.qab-opt.on{background:var(--text); border:2px solid var(--text); color:#fff; font-weight:800;}
+.qab-verdict{border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; border:2px solid #9aa5ae; background:#f4f6f8;}
+.qab-verdict.yes{border-color:var(--danger); background:#fbe9e7;}
+.qab-verdict-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:1.15rem; font-weight:900; color:#33414e;}
+.qab-verdict.yes .qab-verdict-top{color:#8a2820;}
+.qab-verdict-n{font-size:.8rem; font-weight:700;}
+.qab-whys{display:flex; flex-wrap:wrap; gap:6px;}
+.qab-why{background:var(--danger); color:#fff; border-radius:999px; padding:4px 10px; font-size:.82rem; font-weight:700;}
+.qab-why.auto{background:#fff; color:#8a2820; border:1px solid var(--danger); padding:3px 10px;}
+.qab-why.none{background:#fff; color:var(--muted); border:1px solid #c5ced8; padding:3px 10px;}
+.qab-verdict-note{font-size:.8rem; color:#6b2a22;}
+.qab-call .qab-opt{min-height:44px; font-size:.88rem; background:#fff;}
+.qab-call .qab-opt.on{background:var(--text);}
+.qab-save{min-height:56px; border-radius:12px; border:0; background:var(--danger); color:#fff; font:inherit; font-size:1.1rem; font-weight:800; cursor:pointer; touch-action:manipulation;}
+.qab-save:active, .qab-opt:active, .qab-chip:active{filter:brightness(.92);}
+.qab-last{font-size:.85rem; color:var(--muted); padding:0 2px;}
+.qab-bar{background:#fff; border-top:2px solid #000; border-radius:0 0 10px 10px; padding:10px 12px; display:flex; flex-direction:column; gap:6px;}
+.qab-bar-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px;}
+.qab-bar-top .qab-k{font-weight:800;}
+.qab-bar-v{font-size:1rem; font-weight:800;}
+.qab-meter{position:relative; height:14px; background:#e6eaed; border-radius:7px;}
+.qab-meter-fill{height:14px; background:#9aa5ae; border-radius:7px; max-width:100%;}
+.qab-meter-fill.met{background:var(--danger);}
+.qab-meter-goal{position:absolute; top:-4px; width:2px; height:22px; background:var(--text); margin-left:-1px;}
+.qab-bar-foot{display:flex; justify-content:space-between; gap:8px; font-size:.78rem; color:var(--muted); flex-wrap:wrap;}
+.qab-sync{font-size:.75rem; color:var(--muted); min-height:1em;}
+.qab-endrow{justify-content:space-between; margin:2px 0 12px;}
+.qab-setup{max-width:900px; margin:0 auto;}
+.qab-setup-row{display:flex; gap:10px; flex-wrap:wrap;}
+.qab-setup-row label{display:flex; flex-direction:column; gap:4px; font-size:.78rem; font-weight:700; letter-spacing:.03em; flex:1 1 160px;}
+.qab-setup-row input{min-height:44px; font-size:1rem; padding:6px 10px;}
+.qab-past-btns{white-space:nowrap;}
+.qab-report-wrap{max-width:1100px; margin:0 auto 16px; background:#fff; border-radius:10px; padding:12px;}
+@media screen and (max-width:700px){
+  .qab-pad .qab-pitch{min-height:60px; font-size:1rem;}
+  .qab-report-wrap{padding:6px;}
+  .qab-report-wrap .qr-row{grid-template-columns:22px minmax(70px,96px) 1fr 40px 44px; gap:6px; padding:5px 6px;}
+  .qab-report-wrap .qr-th{font-size:9px;}
+  .qab-report-wrap .qab-dot{width:28px; height:28px; font-size:9px;}
+  .qab-report-wrap .qr-side{flex:1 1 100%;}
+}

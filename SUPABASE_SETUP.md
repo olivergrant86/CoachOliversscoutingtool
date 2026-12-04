@@ -203,6 +203,13 @@ The helper functions are `scout_is_approved()`, `scout_is_admin()`, `scout_can_v
 `version`; blocks renames by non-owners) and `scout_notes_guard` (stamps the author) are in the
 migrations `scout_sharing_admin` and `scout_opponents_select_owner_direct`.
 
+## 4d. Quality at-bat charts (QAB tab)
+
+`qab_games` holds one row per game charted on the QAB tab: `owner_id`, `game_date`, `opponent`,
+and `data` (`goal`, `lineup`, `abs` — every at-bat with its pitches and review answers).
+Each coach sees and changes only their own games; admins can read all of them. The live game
+is also kept on the device as you tap, so charting works with no signal and uploads later.
+
 ## 5. Push the code changes and redeploy
 
 Commit and push the updated files (`index.html`, `js/storage.js`,
