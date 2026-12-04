@@ -231,10 +231,16 @@ function cardBuildData(opp, team, gameDayLineup, today) {
   const inLineup = new Set(lineup.names);
   const bench = Object.values(totals).filter(t => t.PA > 0 && !inLineup.has(t.name)).sort((a, b) => b.PA - a.PA).slice(0, 6)
     .map(t => `${t.name} (${t.PA} PA${t.SB >= 3 ? `, ${t.SB} SB` : ""})`);
+  // Whole-lineup numbers and the "how to pitch them" calls from the Offensive Scout Report (offense.js).
+  const offense = teamEvents.length
+    ? computeTeamOffense(teamEvents, gameLogs.flatMap(g => g.steals || []).filter(s => s.team === team),
+        gameLogs.flatMap(g => g.scores || []).filter(s => s.team === team), games, Object.values(totals))
+    : null;
   return {
     team, games, lineupSource: lineup.source, hitters, bench,
     pitchers: cardPitchers(gameLogs, team, today),
     tendencies: cardTeamTendencies(Object.values(totals), games),
+    offense,
   };
 }
 
@@ -272,7 +278,18 @@ function cardDugoutHtml(d, oppName) {
       </div>`;
   }).join("") || `<p class="mut">No pitchers named in the imported games.</p>`;
 
-  const tend = d.tendencies.map(([a, b]) => `<div class="td"><span>${cardEsc(a.toUpperCase())}</span><div>${cardEsc(b)}</div></div>`).join("");
+  const o = d.offense;
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+  const strip = o ? [
+    ["R/G", offPer(o.R, o.games)], ["AVG", offRate3(o.avg)], ["OBP", offRate3(o.obp)], ["SLG", offRate3(o.slg)], ["OPS", offRate3(o.ops)],
+    ["K%", pct(o.K, o.PA)], ["BB%", pct(o.BB, o.PA)], ["1ST-PITCH SWING", pct(o.fpSwings, o.fpTotal)], ["WHIFF", pct(o.whiffs, o.swings)],
+    ["GB / LD / FB", o.bip ? `${pct(o.gb, o.bip)} / ${pct(o.ld, o.bip)} / ${pct(o.fb, o.bip)}` : "—"],
+    ["SPRAY L / M / R", o.located ? `${pct(o.left, o.located)} / ${pct(o.center, o.located)} / ${pct(o.right, o.located)}` : "—"],
+    ["SB-CS / G", `${o.SB}-${o.CS} · ${offPer(o.SB + o.CS, o.games)}`],
+  ].map(([l, v]) => `<div class="os"><span>${l}</span><b>${cardEsc(v)}</b></div>`).join("") : "";
+  const plan = o
+    ? `<ul class="plan">${o.plan.slice(0, today.list.length >= 3 ? 3 : 4).map(x => `<li>${cardEsc(x)}</li>`).join("")}</ul>`
+    : d.tendencies.map(([a, b]) => `<div class="td"><span>${cardEsc(a.toUpperCase())}</span><div>${cardEsc(b)}</div></div>`).join("");
 
   return `
   <div class="page dug">
@@ -280,6 +297,7 @@ function cardDugoutHtml(d, oppName) {
       <div><div class="kick">DUNCAN DEMONS · DUGOUT CARD</div><div class="big">vs. ${cardEsc(d.team)}</div></div>
       <div class="r"><div>${cardEsc(oppName)} · ${d.games} imported game${d.games === 1 ? "" : "s"}</div><div>Lineup: ${cardEsc(d.lineupSource || "—")}</div></div>
     </div>
+    ${strip ? `<div class="ostrip"><div class="oh">TEAM OFFENSE</div>${strip}</div>` : ""}
     <div class="main">
       <div class="tbl">
         <div class="row head"><div class="n">#</div><div>HITTER</div><div>THREAT</div><div>AVG</div><div>HOW TO HANDLE HIM</div><div class="c">SB-CS</div><div class="c">BUNTS</div></div>
@@ -288,7 +306,7 @@ function cardDugoutHtml(d, oppName) {
       </div>
       <div class="side">
         <div class="blk"><div class="bh">THEIR PITCHERS</div>${plist}</div>
-        <div class="blk ruled"><div class="bh">TEAM TENDENCIES</div>${tend}</div>
+        <div class="blk ruled"><div class="bh">${o ? "HOW TO PITCH THEM" : "TEAM TENDENCIES"}</div>${plan}</div>
         <div class="blk ruled grow"><div class="bh">IN-GAME NOTES</div><div class="lines"></div></div>
       </div>
     </div>
@@ -380,7 +398,7 @@ const CARD_CSS = `
   .dug .main{display:flex; gap:14px; flex:1 1 auto; min-height:0;}
   .tbl{flex:1 1 auto; border:1.5px solid ${CARD_INK}; border-radius:8px; overflow:hidden; display:flex; flex-direction:column;}
   .row{display:grid; grid-template-columns:28px 120px 58px 70px 1fr 52px 44px; gap:8px; align-items:center; padding:5px 8px;
-       border-bottom:1px solid ${CARD_BORDER}; min-height:0.56in;}
+       border-bottom:1px solid ${CARD_BORDER}; min-height:0.5in;}
   .row.head{background:${CARD_INK}; color:#fff; font-size:10.5px; font-weight:800; letter-spacing:.06em; min-height:0;}
   .row.hot{background:#fbe9e7;}
   .row .n{font-size:20px; font-weight:900; text-align:center;}
@@ -406,7 +424,13 @@ const CARD_CSS = `
   .ph{display:flex; justify-content:space-between; gap:8px; align-items:baseline;} .ph b{font-size:14px;} .ph span{font-size:10.5px; font-weight:900; letter-spacing:.05em;}
   .pd{font-size:11.5px; line-height:1.3;}
   .td span{font-size:10.5px; font-weight:800; letter-spacing:.05em; color:${CARD_MUTED};} .td div{font-size:12px; line-height:1.3;}
-  .lines{flex:1 1 auto; min-height:1in; background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 24px,${CARD_BORDER} 24px,${CARD_BORDER} 25px);}
+  .ostrip{display:flex; align-items:stretch; border:1.5px solid ${CARD_INK}; border-radius:8px; overflow:hidden;}
+  .ostrip .oh{background:${CARD_INK}; color:#fff; font-size:10px; font-weight:900; letter-spacing:.08em; padding:4px 8px; display:flex; align-items:center; writing-mode:horizontal-tb;}
+  .os{flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; padding:3px 6px; border-left:1px solid ${CARD_BORDER}; text-align:center; white-space:nowrap;}
+  .os span{font-size:8.5px; font-weight:800; letter-spacing:.05em; color:${CARD_MUTED};} .os b{font-size:12.5px;}
+  .plan{margin:0; padding-left:16px; font-size:11.5px; line-height:1.3;} .plan li{margin:0 0 4px;}
+  .side{min-height:0; overflow:hidden;}
+  .lines{flex:1 1 auto; min-height:.6in; background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 24px,${CARD_BORDER} 24px,${CARD_BORDER} 25px);}
 
   .pos{height:10.2in;}
   .grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:1fr; gap:8px; flex:1 1 auto; min-height:0;}
