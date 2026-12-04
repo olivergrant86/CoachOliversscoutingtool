@@ -466,14 +466,16 @@ function renderContactProfileCard(t, playerEvents, teamLabel) {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:16px;padding:16px 20px;">
-        <div style="flex:2;min-width:420px;">
+        <div style="flex:2;min-width:min(420px,100%);">
           <div style="font-size:.68rem;letter-spacing:.05em;color:var(--muted);margin-bottom:8px;">DEFENSIVE CONTACT PROFILE</div>
-          <div style="position:relative;height:340px;background:#fafbfc;border:1px solid var(--border);border-radius:8px;">
-            ${contactProfileFieldBg()}
-            ${boxesHtml}
+          <div class="wide-scroll">
+            <div style="position:relative;height:340px;min-width:420px;background:#fafbfc;border:1px solid var(--border);border-radius:8px;">
+              ${contactProfileFieldBg()}
+              ${boxesHtml}
+            </div>
           </div>
         </div>
-        <div style="flex:1;min-width:220px;">
+        <div style="flex:1;min-width:min(220px,100%);">
           ${panel("DISCIPLINE", statBox("K", t.K) + statBox("BB", t.BB) + statBox("K-L", t.KL || 0))}
           ${panel("PRESSURE", statBox("SB", t.SB) + statBox("CS", t.CS))}
           ${panel("SMALL BALL", statBox("BUNT", t.BUNT))}
@@ -1112,8 +1114,8 @@ function renderSwingDecisionsReport(totalsArray, teamLabel, selectedPlayerName, 
     </div>
     <div style="border:1px solid var(--border);border-top:none;padding:16px 20px;background:#fff;">
       <div style="display:flex;flex-wrap:wrap;gap:16px;">
-        <div style="flex:1;min-width:320px;">${renderCountTable(teamCounts, teamXBH, "TEAM TOTAL")}</div>
-        <div style="flex:1;min-width:320px;">${playerTableHtml}</div>
+        <div style="flex:1;min-width:min(320px,100%);">${renderCountTable(teamCounts, teamXBH, "TEAM TOTAL")}</div>
+        <div style="flex:1;min-width:min(320px,100%);">${playerTableHtml}</div>
       </div>
     </div>
     <div style="border:1px solid var(--border);border-top:none;border-radius:0 0 8px 8px;padding:14px 20px;background:#fafbfc;">
@@ -1305,7 +1307,7 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
   const teamStrikePct = pitchStrikePct(teamStrikes, teamPitches);
 
   const summaryBox = (label, value) => `
-    <div style="flex:1;text-align:center;padding:10px 4px;border-right:1px solid rgba(255,255,255,.12);">
+    <div style="flex:1 0 76px;text-align:center;padding:10px 4px;border-right:1px solid rgba(255,255,255,.12);">
       <div style="font-size:.62rem;color:#cfd9e2;letter-spacing:.03em;">${label}</div>
       <div style="font-size:1.15rem;font-weight:800;">${value}</div>
     </div>`;
@@ -1327,7 +1329,7 @@ function renderPitchingScoutReport(teamLabel, seasonPitching, staffData) {
         ${rotationNames.length + bullpenNames.length} ARM${rotationNames.length + bullpenNames.length === 1 ? "" : "S"} ON BOARD
       </div>
     </div>
-    <div style="background:var(--danger);display:flex;border-top:1px solid rgba(255,255,255,.1);">
+    <div style="background:var(--danger);display:flex;flex-wrap:wrap;border-top:1px solid rgba(255,255,255,.1);">
       ${summaryBox("ERA", fmt2(pitchEra(teamER, teamOuts)))}
       ${summaryBox("WHIP", fmt2(pitchWhip(teamH, teamBB, teamOuts)))}
       ${summaryBox("K/7 IP", fmt1(pitchK7(teamK, teamOuts)))}

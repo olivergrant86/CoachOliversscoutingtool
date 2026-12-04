@@ -343,3 +343,64 @@ body.gd-focus footer{display:none;}
   .pm-res-grid{grid-template-columns:repeat(4, minmax(0,1fr));}
   .pm-countbar{flex-wrap:wrap;}
 }
+
+/* ---------- Report section tabs ---------- */
+.gctab-btn{
+  background:#eef2f5; border:1px solid var(--border); border-radius:18px; padding:6px 12px;
+  font-size:.85rem; color:var(--text); cursor:pointer; touch-action:manipulation;
+}
+.gctab-btn.active{background:var(--navy); color:#fff; border-color:var(--navy); font-weight:600;}
+
+/* Wide pieces (field diagrams, big tables) scroll sideways inside their own box
+   instead of pushing the whole page wider than the screen. */
+.wide-scroll{overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%;}
+
+/* ---------- Touch screens (phones and tablets) ----------
+   Finger-sized buttons and form controls. Doesn't change anything with a mouse. */
+@media (pointer:coarse){
+  .btn{min-height:44px;}
+  .btn.small{min-height:40px; padding:6px 12px;}
+  .gctab-btn{min-height:40px; padding:8px 14px;}
+  .tab-btn{min-height:48px;}
+  select, input[type=text], input[type=email], input[type=password], input[type=date]{min-height:44px;}
+}
+
+/* ---------- Phones ---------- */
+@media screen and (max-width:700px){
+  /* 16px text in form fields stops iPhones from zooming in when you tap one */
+  select, input, textarea{font-size:16px;}
+
+  .topbar{padding:10px 14px;}
+  .brand{font-size:1.05rem;}
+  .opponent-select{flex-wrap:wrap; width:100%;}
+  .opponent-select select{flex:1 1 140px; min-width:0;}
+
+  .tabs{padding:0 6px; gap:0;}
+  .tab-btn{flex:1 1 0; padding:10px 6px; font-size:.9rem;}
+
+  main{padding:16px 12px 48px;}
+  .rtab-panel{padding:12px 10px;}
+  .row{flex-wrap:wrap;}
+  .inline-form input[type=text]{min-width:0 !important; width:100%;}
+  .inline-form > div{flex:1 1 100%;}
+
+  /* tables wider than the screen scroll sideways inside their own box */
+  .data-table{display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%;}
+
+  .stat-box{flex:1 1 90px; padding:8px 10px;}
+
+  /* Game Day / Pitcher Mode top bar: team picker on its own row, buttons under it */
+  :root{--gd-top-h:104px;}
+  .gd-topbar{flex-wrap:wrap; height:auto; min-height:var(--gd-top-h); padding:6px 2px; align-content:center; row-gap:6px;}
+  .gd-topbar select{order:-1; flex:1 1 100%;}
+  .gd-actions{flex:1 1 auto; flex-wrap:wrap; justify-content:flex-end;}
+}
+@media screen and (max-width:700px){
+  /* keep Menu + the Game Day / Pitcher Mode buttons on one row under the team picker */
+  .gd-topbar .gd-btn.small{padding:4px 9px; font-size:.85rem;}
+}
+@media screen and (max-width:700px){
+  /* Game Day lineup strip: two rows on phones so every name is readable */
+  .gd-strip{flex-wrap:wrap; row-gap:3px;}
+  .gd-slotchip{flex:1 0 18%; min-height:48px;}
+}

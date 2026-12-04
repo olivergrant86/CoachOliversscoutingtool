@@ -1075,8 +1075,8 @@ function renderGcReports() {
       const alignmentSpacer = `<div style="visibility:hidden;">${renderZoneHeatLegend()}</div>`;
       sprayHolder.innerHTML = `
         <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;">
-          <div style="flex:0 1 480px;min-width:320px;">${chartHtml}</div>
-          <div style="flex:1 1 320px;min-width:320px;">${alignmentSpacer}${countTableHtml}</div>
+          <div style="flex:0 1 480px;min-width:min(320px,100%);">${chartHtml}</div>
+          <div style="flex:1 1 320px;min-width:min(320px,100%);">${alignmentSpacer}${countTableHtml}</div>
         </div>`;
     } else {
       sprayHolder.innerHTML = renderSprayChartFromEvents(events, "", selectedTeam);
