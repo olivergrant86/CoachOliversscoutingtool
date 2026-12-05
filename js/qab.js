@@ -129,6 +129,7 @@ function qabSanitizeGame(g) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(g.date || "") ? g.date : qabToday(),
     opponent: String(g.opponent || "").trim().slice(0, 80),
     goal, lineup: lineup.slice(0, 15), abs,
+    teamKey: typeof g.teamKey === "string" ? g.teamKey.slice(0, 200) : "",
   };
 }
 
@@ -186,7 +187,7 @@ function qabSpotName(st, spot) {
 
 function qabStartGame(st, opts) {
   const lineup = (opts.lineup || []).map(n => String(n || "").trim());
-  st.game = qabSanitizeGame({ id: qabNewId(), date: opts.date, opponent: opts.opponent, goal: opts.goal, lineup, abs: [] });
+  st.game = qabSanitizeGame({ id: qabNewId(), date: opts.date, opponent: opts.opponent, goal: opts.goal, lineup, abs: [], teamKey: opts.teamKey || "" });
   st.spot = 1; st.inning = 1; st.balls = 0; st.strikes = 0; st.pitches = []; st.pending = null;
   st.history = []; st.last = "Game started — first hitter up"; st.dirty = true;
 }
@@ -295,6 +296,78 @@ function qabReasonCounts(abs) {
   return c;
 }
 
+/* ===================== names from imported games ===================== */
+
+// Every team that appears in the games imported under any of your teams (or ones shared
+// with you). key = "<team record id>::<team name as GameChanger wrote it>".
+function qabTeamOptions() {
+  if (typeof state === "undefined" || !state || !state.opponents) return [];
+  const out = [];
+  Object.values(state.opponents).forEach(opp => {
+    const counts = {};
+    (opp.gameLogs || []).forEach(g => {
+      new Set((g.events || []).map(e => e.team).filter(t => t && t !== "Unknown")).forEach(t => { counts[t] = (counts[t] || 0) + 1; });
+    });
+    Object.keys(counts).forEach(team => out.push({
+      key: `${opp.id}::${team}`, team, games: counts[team],
+      label: `${team}${opp.name && opp.name.trim().toLowerCase() !== team.trim().toLowerCase() ? ` — in ${opp.name}` : ""} (${counts[team]} game${counts[team] === 1 ? "" : "s"})`,
+    }));
+  });
+  return out.sort((a, b) => a.team.localeCompare(b.team) || a.label.localeCompare(b.label));
+}
+
+// That team's hitters: `order` = batting order from their most recent imported game (read
+// until the lineup turns over), `roster` = everyone who batted for them, most PAs first.
+function qabTeamRoster(key) {
+  const empty = { order: [], roster: [] };
+  if (!key || typeof state === "undefined" || !state || !state.opponents) return empty;
+  const cut = key.indexOf("::");
+  if (cut < 0) return empty;
+  const opp = state.opponents[key.slice(0, cut)];
+  const team = key.slice(cut + 2);
+  if (!opp) return empty;
+  const games = (opp.gameLogs || []).filter(g => (g.events || []).some(e => e.team === team));
+  if (!games.length) return empty;
+  const pa = {};
+  games.forEach(g => g.events.forEach(e => { if (e.team === team && e.batter) pa[e.batter] = (pa[e.batter] || 0) + 1; }));
+  const newest = games.slice().sort((a, b) =>
+    (b.gameDate || "").localeCompare(a.gameDate || "") || String(b.processedAt || "").localeCompare(String(a.processedAt || "")))[0];
+  const order = [];
+  for (const e of newest.events) {
+    if (e.team !== team || !e.batter) continue;
+    if (order.includes(e.batter)) break; // back to the top of the order
+    order.push(e.batter);
+    if (order.length >= 15) break;
+  }
+  const roster = Object.keys(pa).map(name => ({ name, pa: pa[name] })).sort((a, b) => b.pa - a.pa || a.name.localeCompare(b.name));
+  return { order, roster, gameDate: newest.gameDate || "" };
+}
+
+// A typed name that matches an imported hitter (ignoring case and extra spaces) takes the
+// imported spelling, so season numbers and the report line up with the scouting data.
+function qabCanonicalName(roster, typed) {
+  const clean = String(typed || "").trim().replace(/\s+/g, " ");
+  const hit = (roster || []).find(r => r.name.trim().toLowerCase() === clean.toLowerCase());
+  return hit ? hit.name : clean;
+}
+
+function qabLineupRowsHtml(names, n) {
+  return Array.from({ length: n }, (_, i) => `
+    <div class="gd-slot">
+      <span class="gd-slotnum">${i + 1}</span>
+      <input type="text" list="qabPlayerList" data-qab-lineup="${i}" maxlength="40" placeholder="Hitter batting ${qabOrdinal(i + 1)}" value="${qabEsc(names[i] || "")}" autocomplete="off" autocapitalize="words" spellcheck="false" />
+    </div>`).join("");
+}
+
+function qabChipsHtml(roster, lineup) {
+  if (!roster.length) return "";
+  const used = new Set(lineup.map(n => n.trim().toLowerCase()).filter(Boolean));
+  const left = roster.filter(r => !used.has(r.name.trim().toLowerCase()));
+  return left.length
+    ? left.map(r => `<button class="gd-chip" data-qab="place" data-name="${qabEsc(r.name)}">${qabEsc(r.name)}<small>${r.pa} PA</small></button>`).join("")
+    : `<span class="hint">Everyone from this team is already in the lineup.</span>`;
+}
+
 /* ===================== live screen ===================== */
 
 function qabRenderActions(st, ui) {
@@ -305,13 +378,23 @@ function qabRenderActions(st, ui) {
 }
 
 function qabRenderSetup(st, ui, ctx) {
-  const last = ctx.lastLineup && ctx.lastLineup.length ? ctx.lastLineup : [];
+  const teams = qabTeamOptions();
+  const teamKey = teams.some(t => t.key === ctx.teamKey) ? ctx.teamKey : "";
+  const tr = qabTeamRoster(teamKey);
+  let last = ctx.lastLineup && ctx.lastLineup.some(Boolean) ? ctx.lastLineup : [];
+  let lineupNote = last.length ? " (from your last game — change anything)" : "";
+  if (!last.length && tr.order.length) { last = tr.order; lineupNote = " (their latest batting order — change anything)"; }
   const n = Math.max(9, last.length);
-  const rows = Array.from({ length: n }, (_, i) => `
-    <div class="gd-slot">
-      <span class="gd-slotnum">${i + 1}</span>
-      <input type="text" data-qab-lineup="${i}" maxlength="40" placeholder="Hitter batting ${qabOrdinal(i + 1)}" value="${qabEsc(last[i] || "")}" autocomplete="off" />
-    </div>`).join("");
+  const rows = qabLineupRowsHtml(last, n);
+  const teamPicker = teams.length ? `
+      <div class="qab-setup-row">
+        <label class="qab-teampick">Pull names from a team
+          <select id="qabTeam">
+            <option value="">— type names yourself —</option>
+            ${teams.map(t => `<option value="${qabEsc(t.key)}"${t.key === teamKey ? " selected" : ""}>${qabEsc(t.label)}</option>`).join("")}
+          </select>
+        </label>
+      </div>` : `<p class="hint" style="margin:6px 0 0;">Import games on the Import Game Log tab and your hitters' names will show up here to pick from.</p>`;
 
   const past = (ctx.games || []).filter(g => (g.abs || []).length)
     .slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -339,8 +422,12 @@ function qabRenderSetup(st, ui, ctx) {
         <label>Date<input type="date" id="qabDate" value="${qabToday()}" /></label>
         <label>Team goal %<input type="number" id="qabGoal" min="1" max="100" value="${ctx.goal || QAB_DEFAULT_GOAL}" /></label>
       </div>
-      <div class="gd-chips-label">OUR LINEUP${last.length ? " (from your last game — change anything)" : ""}</div>
+      ${teamPicker}
+      <div class="gd-chips-label" id="qabLineupLabel">OUR LINEUP${lineupNote}</div>
       <div class="gd-slots" id="qabLineup">${rows}</div>
+      <datalist id="qabPlayerList">${tr.roster.map(r => `<option value="${qabEsc(r.name)}"></option>`).join("")}</datalist>
+      <div class="gd-chips-label" id="qabChipsLabel"${tr.roster.length ? "" : ' style="display:none"'}>TAP A HITTER TO ADD THEM</div>
+      <div class="gd-chips" id="qabChips">${qabChipsHtml(tr.roster, last)}</div>
       <div class="gd-row">
         <button class="gd-btn small" data-qab="add-spot">+ Add a spot</button>
         <button class="gd-btn small" data-qab="clear-lineup">Clear names</button>
@@ -727,6 +814,7 @@ function renderQab() {
       goal: qabUi.view === "setup-edit" && st.game ? st.game.goal : prefs.goal,
       defaultOpponent: qabUi.view === "setup-edit" && st.game ? st.game.opponent : (typeof currentOpponent === "function" && currentOpponent() ? currentOpponent().name : ""),
       games: qabCloud.games, loading: qabCloud.loading && !qabCloud.loaded, loadError: qabCloud.error,
+      teamKey: qabUi.view === "setup-edit" && st.game ? (st.game.teamKey || prefs.teamKey || "") : (prefs.teamKey || ""),
     };
     holder.innerHTML = qabRenderSetup(st, qabUi, ctx);
     if (qabUi.view === "setup-edit") {
@@ -744,8 +832,56 @@ function renderQab() {
   holder.innerHTML = qabRenderLive(st, qabUi);
 }
 
+function qabSelectedTeam() {
+  const sel = document.getElementById("qabTeam");
+  return sel ? sel.value : "";
+}
+
 function qabReadLineup() {
-  return Array.from(document.querySelectorAll("[data-qab-lineup]")).map(i => i.value.trim());
+  const roster = qabTeamRoster(qabSelectedTeam()).roster;
+  return Array.from(document.querySelectorAll("[data-qab-lineup]")).map(i => qabCanonicalName(roster, i.value));
+}
+
+// Redraws the tap-to-add buttons after the lineup or the team changes (keeps what's typed).
+function qabRefreshChips() {
+  const roster = qabTeamRoster(qabSelectedTeam()).roster;
+  const lineup = Array.from(document.querySelectorAll("[data-qab-lineup]")).map(i => i.value);
+  const chips = document.getElementById("qabChips");
+  if (chips) chips.innerHTML = qabChipsHtml(roster, lineup);
+  const label = document.getElementById("qabChipsLabel");
+  if (label) label.style.display = roster.length ? "" : "none";
+  const list = document.getElementById("qabPlayerList");
+  if (list) list.innerHTML = roster.map(r => `<option value="${qabEsc(r.name)}"></option>`).join("");
+}
+
+let qabLastSlot = -1; // the lineup box last tapped, so a hitter button fills that spot
+
+function qabPickTeam() {
+  const key = qabSelectedTeam();
+  qabSetPrefs({ teamKey: key });
+  const tr = qabTeamRoster(key);
+  if (tr.order.length) {
+    const current = Array.from(document.querySelectorAll("[data-qab-lineup]")).map(i => i.value.trim());
+    if (!current.some(Boolean) || confirm(`Replace the lineup with ${key.slice(key.indexOf("::") + 2)}'s batting order from their latest game${tr.gameDate ? ` (${qabFmtDate(tr.gameDate)})` : ""}?\n\nCancel keeps your lineup — you can still tap hitters below to add them.`)) {
+      document.getElementById("qabLineup").innerHTML = qabLineupRowsHtml(tr.order, Math.max(9, tr.order.length));
+      const label = document.getElementById("qabLineupLabel");
+      if (label) label.textContent = "OUR LINEUP (their latest batting order — change anything)";
+    }
+  }
+  qabRefreshChips();
+}
+
+function qabPlaceName(name) {
+  const inputs = Array.from(document.querySelectorAll("[data-qab-lineup]"));
+  let target = inputs[qabLastSlot] && !inputs[qabLastSlot].value.trim() ? inputs[qabLastSlot] : inputs.find(i => !i.value.trim());
+  if (!target) {
+    if (inputs.length >= 15) { qabUi.msg = "15 spots is the most."; return; }
+    qabAction("add-spot", { focus: "no" });
+    target = document.querySelector(`[data-qab-lineup="${inputs.length}"]`);
+  }
+  target.value = name;
+  qabLastSlot = -1;
+  qabRefreshChips();
 }
 
 function qabAction(action, ds) {
@@ -758,9 +894,9 @@ function qabAction(action, ds) {
       while (lineup.length > 1 && !lineup[lineup.length - 1]) lineup.pop();
       if (!lineup.some(Boolean)) { ui.msg = "Put at least one hitter in the lineup."; break; }
       const goal = parseInt(document.getElementById("qabGoal").value, 10);
-      const opts = { lineup, opponent: document.getElementById("qabOpp").value, date: document.getElementById("qabDate").value, goal };
+      const opts = { lineup, opponent: document.getElementById("qabOpp").value, date: document.getElementById("qabDate").value, goal, teamKey: qabSelectedTeam() };
       qabStartGame(st, opts);
-      qabSetPrefs({ lineup, goal: st.game.goal });
+      qabSetPrefs({ lineup, goal: st.game.goal, teamKey: opts.teamKey });
       changed = true;
       break;
     }
@@ -775,6 +911,7 @@ function qabAction(action, ds) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(d)) st.game.date = d;
       const goal = parseInt(document.getElementById("qabGoal").value, 10);
       if (goal >= 1 && goal <= 100) st.game.goal = goal;
+      st.game.teamKey = qabSelectedTeam();
       if (st.spot > lineup.length) st.spot = 1;
       qabSetPrefs({ lineup, goal: st.game.goal });
       st.dirty = true; ui.view = "live"; changed = true;
@@ -785,13 +922,17 @@ function qabAction(action, ds) {
       const box = document.getElementById("qabLineup");
       const n = box.querySelectorAll("[data-qab-lineup]").length;
       if (n >= 15) { ui.msg = "15 spots is the most."; break; }
-      box.insertAdjacentHTML("beforeend", `<div class="gd-slot"><span class="gd-slotnum">${n + 1}</span><input type="text" data-qab-lineup="${n}" maxlength="40" placeholder="Hitter batting ${qabOrdinal(n + 1)}" autocomplete="off" /></div>`);
-      box.querySelector(`[data-qab-lineup="${n}"]`).focus();
+      const tmp = document.createElement("div");
+      tmp.innerHTML = qabLineupRowsHtml([], n + 1);
+      box.appendChild(tmp.lastElementChild);
+      if (ds && ds.focus !== "no") box.querySelector(`[data-qab-lineup="${n}"]`).focus();
       return;
     }
     case "clear-lineup":
       document.querySelectorAll("[data-qab-lineup]").forEach(i => { i.value = ""; });
+      qabRefreshChips();
       return;
+    case "place": qabPlaceName(ds.name); if (ui.msg) renderQab(); return;
     case "pitch":
       if (!qabLogPitch(st, ds.code)) ui.msg = "Finish the review below first (or Undo).";
       changed = true;
@@ -938,6 +1079,11 @@ function qabOpen() {
     qabAction(btn.dataset.qab, btn.dataset);
   };
   holder.addEventListener("click", onClick);
+  holder.addEventListener("change", e => { if (e.target.id === "qabTeam") qabPickTeam(); });
+  holder.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabRefreshChips(); });
+  holder.addEventListener("focusin", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabLastSlot = parseInt(e.target.dataset.qabLineup, 10); });
+  // A hitter button takes focus away from the box first, so remember the box on pointerdown too.
+  holder.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest('[data-qab="place"]')) e.preventDefault(); });
   document.getElementById("qabActions").addEventListener("click", onClick);
   document.getElementById("btnQabMenu").addEventListener("click", () => {
     document.body.classList.toggle("gd-menu-open");

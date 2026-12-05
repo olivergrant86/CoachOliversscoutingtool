@@ -483,6 +483,8 @@ body.gd-focus .shared-notice{display:none !important;}
 .qab-setup-row label{display:flex; flex-direction:column; gap:4px; font-size:.78rem; font-weight:700; letter-spacing:.03em; flex:1 1 160px;}
 .qab-setup-row input{min-height:44px; font-size:1rem; padding:6px 10px;}
 .qab-past-btns{white-space:nowrap;}
+.qab-teampick{flex:1 1 100% !important; margin-top:8px;}
+.qab-teampick select{min-height:44px; font-size:1rem; padding:6px 8px; max-width:100%;}
 .qab-report-wrap{max-width:1100px; margin:0 auto 16px; background:#fff; border-radius:10px; padding:12px;}
 @media screen and (max-width:700px){
   .qab-pad .qab-pitch{min-height:60px; font-size:1rem;}

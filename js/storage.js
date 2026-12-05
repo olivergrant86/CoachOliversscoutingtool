@@ -295,7 +295,7 @@ async function scoutQabSave(game) {
   if (!scoutUser) throw new Error("Not signed in.");
   const row = {
     id: game.id, owner_id: scoutUser.id, game_date: game.date, opponent: game.opponent || "",
-    data: { goal: game.goal, lineup: game.lineup, abs: game.abs },
+    data: { goal: game.goal, lineup: game.lineup, abs: game.abs, teamKey: game.teamKey || "" },
   };
   const { error } = await supabaseClient.from("qab_games").upsert(row, { onConflict: "id" });
   if (error) throw error;
