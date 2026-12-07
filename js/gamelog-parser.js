@@ -781,3 +781,60 @@ function glogMergeSimilarNames(gameLogs, keepSeparate) {
   })));
   return { merges, ambiguous };
 }
+
+// ---------- School names ----------
+// GameChanger names teams like "Elgin Varsity O's" or "Lawton Eisenhower Varsity Eagles".
+// All we want is the school: "Elgin", "Lawton Eisenhower". Everything from the level word
+// (Varsity, JV, Freshman...) onward is dropped.
+function glogSchoolName(raw) {
+  let n = String(raw || "").replace(/[‘’]/g, "'").trim();
+  n = n.replace(/\s+(Junior\s+Varsity|Varsity|JV|Freshmen|Freshman|Frosh|Sophomores?|Reserves?|[A-C][- ]Team)\b.*$/i, "").trim();
+  return n || String(raw || "").trim();
+}
+
+// True when two school names are probably the same school: identical ignoring case and
+// punctuation, one is the other with a place name in front ("Eisenhower" / "Lawton
+// Eisenhower"), or they differ by a typo or two. "Lawton" alone is NOT matched to
+// "Lawton Eisenhower" (several schools share a town name).
+function glogSameSchool(a, b) {
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (long.endsWith(" " + short)) return true;
+  const sx = x.replace(/ /g, ""), sy = y.replace(/ /g, "");
+  if (sx === sy) return true;
+  const min = Math.min(sx.length, sy.length);
+  const allowed = min >= 8 ? 2 : min >= 5 ? 1 : 0;
+  if (!allowed || Math.abs(sx.length - sy.length) > allowed) return false;
+  // Levenshtein distance
+  let prev = Array.from({ length: sy.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= sx.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= sy.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (sx[i - 1] === sy[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[sy.length] <= allowed;
+}
+
+// Cleaned school name, reusing a name already in use when it's the same school.
+function glogCanonicalSchool(raw, knownNames) {
+  const clean = glogSchoolName(raw);
+  const hit = (knownNames || []).find(k => k && glogSameSchool(k, clean));
+  return hit || clean;
+}
+
+// Quick look at a pasted log (first game only) for the two team names, without a full parse.
+// Returns { home, visitor } as school names, or null if there's more than one game or none found.
+function glogQuickTeams(text) {
+  const first = String(text || "").split(/^\s*={3,}\s*$/m).map(t => t.trim()).filter(Boolean);
+  if (first.length !== 1) return null;
+  let home = null, visitor = null;
+  first[0].split(/\r?\n/).forEach(l => {
+    const m = l.trim().match(GLOG_INNING_HEADER_RE);
+    if (!m) return;
+    if (m[1] === "Bottom") home = m[3].trim(); else visitor = m[3].trim();
+  });
+  return home || visitor ? { home: home ? glogSchoolName(home) : "", visitor: visitor ? glogSchoolName(visitor) : "" } : null;
+}

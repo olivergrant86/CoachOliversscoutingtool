@@ -323,6 +323,24 @@ function gcMergeSimilar(opp) {
   return msg;
 }
 
+// Fill HOME / VISITOR as soon as a single game is pasted (school names only). Boxes the user
+// typed in themselves are left alone; boxes this filled in are refreshed on the next paste.
+(function () {
+  const box = el("gcInput"), h = el("gcHomeTeamInput"), v = el("gcVisitorTeamInput");
+  [h, v].forEach(i => i.addEventListener("input", () => { i.dataset.auto = ""; }));
+  box.addEventListener("input", () => {
+    const t = glogQuickTeams(box.value);
+    [[h, t && t.home], [v, t && t.visitor]].forEach(([i, val]) => {
+      if (i.value && i.dataset.auto !== "1") return;
+      const opp = currentOpponent();
+      const known = [];
+      if (opp) (opp.gameLogs || []).forEach(g => known.push(g.homeTeamName, g.visitorTeamName));
+      i.value = val ? glogCanonicalSchool(val, known) : "";
+      i.dataset.auto = val ? "1" : "";
+    });
+  });
+})();
+
 el("btnParseGcLog").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) { alert("Select or add an opponent first (top right)."); return; }
@@ -356,8 +374,12 @@ el("btnParseGcLog").addEventListener("click", () => {
       return;
     }
 
-    const homeTeamName = homeOverride || parsed.detectedHome || "Home Team";
-    const visitorTeamName = visitorOverride || parsed.detectedVisitor || "Visitor Team";
+    // School names only ("Elgin", not "Elgin Varsity O's"), lumped with a school already in
+    // this opponent's games when it's clearly the same one (typos, "Lawton Eisenhower").
+    const knownTeams = [];
+    opp.gameLogs.forEach(g => { knownTeams.push(g.homeTeamName, g.visitorTeamName); });
+    const homeTeamName = homeOverride || (parsed.detectedHome ? glogCanonicalSchool(parsed.detectedHome, knownTeams) : "Home Team");
+    const visitorTeamName = visitorOverride || (parsed.detectedVisitor ? glogCanonicalSchool(parsed.detectedVisitor, knownTeams) : "Visitor Team");
     applyTeamNames(parsed, homeTeamName, visitorTeamName);
 
     const { events, steals, scores, errors, outsLog, wildPitches, fieldingErrors, fieldingPutouts, pickedOff } = parsed;
@@ -387,8 +409,8 @@ el("btnParseGcLog").addEventListener("click", () => {
   const mergeMsg = gcMergeSimilar(opp);
   persist();
   // Show the user what was actually used, without clobbering a value they typed themselves.
-  if (!homeOverride) homeInput.value = lastHomeUsed;
-  if (!visitorOverride) visitorInput.value = lastVisitorUsed;
+  if (!homeOverride) { homeInput.value = lastHomeUsed; homeInput.dataset.auto = "1"; }
+  if (!visitorOverride) { visitorInput.value = lastVisitorUsed; visitorInput.dataset.auto = "1"; }
 
   const parts = [`Added ${gamesAdded} game${gamesAdded === 1 ? "" : "s"} (${totalEvents} plate appearances total)`];
   if (skippedGames) parts.push(`${skippedGames} chunk(s) had no recognizable plays and were skipped`);
