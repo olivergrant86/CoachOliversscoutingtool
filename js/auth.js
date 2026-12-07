@@ -71,8 +71,13 @@ async function initAuth() {
     if (event === "PASSWORD_RECOVERY") {
       showScreen("resetPasswordGate");
     } else if (event === "SIGNED_IN" && session) {
+      // Supabase re-announces SIGNED_IN whenever the tab regains focus (e.g. coming back from
+      // GameChanger). Reloading everything then would replace what's on screen mid-import, so
+      // only do the full load for a real sign-in, not for a user who's already loaded.
+      if (scoutUser && scoutUser.id === session.user.id) return;
       await handleAuthenticated();
     } else if (event === "SIGNED_OUT") {
+      scoutSetUser(null);
       showScreen("authGate");
     }
   });
