@@ -154,7 +154,7 @@ async function scoutSaveNow(state) {
   const errors = [];
 
   for (const opp of Object.values(state.opponents)) {
-    const saved = scoutSaved[opp.id];
+    let saved = scoutSaved[opp.id];
     const dataJson = JSON.stringify(scoutOppData(opp));
 
     if (!saved) {
@@ -162,10 +162,22 @@ async function scoutSaveNow(state) {
       const { data: row, error } = await supabaseClient.from(SCOUT_OPP_TABLE)
         .insert({ id: opp.id, owner_id: scoutUser.id, name: opp.name, data: JSON.parse(dataJson) })
         .select("id, owner_id, owner_email, version").single();
-      if (error) { errors.push(error); continue; }
-      opp._meta = scoutMetaFor(row, {});
-      scoutSaved[opp.id] = { data: dataJson, name: opp.name, version: row.version };
-      continue;
+      if (error && error.code === "23505") {
+        // The server already has a team with this id (an earlier save went through but this
+        // device never heard back). Adopt the server's copy as the baseline and fall through
+        // to the normal update below, instead of failing every save from now on.
+        const { data: ex, error: exErr } = await supabaseClient.from(SCOUT_OPP_TABLE)
+          .select("id, owner_id, owner_email, name, version").eq("id", opp.id).maybeSingle();
+        if (exErr || !ex) { errors.push(error); continue; }
+        opp._meta = scoutMetaFor(ex, {});
+        scoutSaved[opp.id] = { data: "", name: ex.name, version: ex.version };
+        saved = scoutSaved[opp.id];
+      } else if (error) { errors.push(error); continue; }
+      else {
+        opp._meta = scoutMetaFor(row, {});
+        scoutSaved[opp.id] = { data: dataJson, name: opp.name, version: row.version };
+        continue;
+      }
     }
 
     const meta = opp._meta || {};

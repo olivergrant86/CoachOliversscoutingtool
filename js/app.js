@@ -24,7 +24,11 @@ function oppViewOnlyMsg(opp) {
 }
 
 function persist() {
-  saveState(state).catch(err => {
+  saveState(state).then(() => {
+    // A later save worked, so an earlier "couldn't save" banner no longer applies.
+    const banner = document.getElementById("storageWarning");
+    if (banner && !scoutLoadFailed) banner.style.display = "none";
+  }).catch(err => {
     console.warn("Couldn't save to your account:", err);
     const banner = document.getElementById("storageWarning");
     if (banner) {
