@@ -24,7 +24,11 @@ function oppViewOnlyMsg(opp) {
 }
 
 function persist() {
-  saveState(state).then(() => {
+  // One quiet retry for hiccups (not for "someone else saved first" conflicts) before warning.
+  saveState(state).catch(err => {
+    if (err && err.conflict) throw err;
+    return new Promise(r => setTimeout(r, 1500)).then(() => saveState(state));
+  }).then(() => {
     // A later save worked, so an earlier "couldn't save" banner no longer applies.
     const banner = document.getElementById("storageWarning");
     if (banner && !scoutLoadFailed) banner.style.display = "none";

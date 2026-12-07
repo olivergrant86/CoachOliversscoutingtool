@@ -208,8 +208,14 @@ async function scoutSaveNow(state) {
   if (errors.length) throw errors.find(e => e.conflict) || errors[0];
 }
 
+// A save uploads the whole current state, so if one is already waiting its turn it will carry
+// this change too — calls made in quick succession (importing several games) share one save
+// instead of each re-uploading the full season.
+let scoutSaveQueued = null;
 function saveState(state) {
-  const run = scoutSaveChain.then(() => scoutSaveNow(state));
+  if (scoutSaveQueued) return scoutSaveQueued;
+  const run = scoutSaveChain.then(() => { scoutSaveQueued = null; return scoutSaveNow(state); });
+  scoutSaveQueued = run;
   scoutSaveChain = run.catch(() => {});
   return run;
 }
