@@ -305,6 +305,24 @@ function gcParseDisambigInput(text) {
   return map;
 }
 
+// Folds "B Holland" into "Boston Holland" across this opponent's games (see glogMergeSimilarNames),
+// except short names the user listed as separate players. Returns a short message fragment.
+function gcMergeSimilar(opp) {
+  const box = el("gcKeepSeparateInput");
+  if (box) {
+    const typed = box.value.split(/[\r\n,]+/).map(x => x.trim()).filter(Boolean);
+    opp.keepSeparateNames = typed;
+  }
+  const r = glogMergeSimilarNames(opp.gameLogs || [], opp.keepSeparateNames || []);
+  const uniq = Array.from(new Set(r.merges.map(m => `${m.from} → ${m.to}`)));
+  let msg = uniq.length ? `Combined similar names: ${uniq.join(", ")}` : "";
+  if (r.ambiguous.length) {
+    const amb = Array.from(new Set(r.ambiguous.map(a => `${a.name} (${a.options.join(" / ")})`)));
+    msg += (msg ? " — " : "") + `left alone, could be different players: ${amb.join(", ")}`;
+  }
+  return msg;
+}
+
 el("btnParseGcLog").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) { alert("Select or add an opponent first (top right)."); return; }
@@ -366,6 +384,7 @@ el("btnParseGcLog").addEventListener("click", () => {
     return;
   }
 
+  const mergeMsg = gcMergeSimilar(opp);
   persist();
   // Show the user what was actually used, without clobbering a value they typed themselves.
   if (!homeOverride) homeInput.value = lastHomeUsed;
@@ -374,6 +393,7 @@ el("btnParseGcLog").addEventListener("click", () => {
   const parts = [`Added ${gamesAdded} game${gamesAdded === 1 ? "" : "s"} (${totalEvents} plate appearances total)`];
   if (skippedGames) parts.push(`${skippedGames} chunk(s) had no recognizable plays and were skipped`);
   if (totalErrorLines) parts.push(`${totalErrorLines} line(s) skipped across games (see console)`);
+  if (mergeMsg) parts.push(mergeMsg);
   el("gcMsg").textContent = parts.join(" — ") + ".";
   if (consoleWarnings.length) console.warn(consoleWarnings);
 
@@ -419,6 +439,7 @@ el("btnRerunGames").addEventListener("click", () => {
     Object.assign(g, { events, steals, scores, outsLog, wildPitches, fieldingErrors, fieldingPutouts, pickedOff });
     reErrorLines += errors.length;
   });
+  const reMergeMsg = gcMergeSimilar(opp);
 
   persist();
   renderGcGamesTable();
@@ -427,11 +448,14 @@ el("btnRerunGames").addEventListener("click", () => {
   const parts = [`Re-ran ${rerunnable.length} game(s)`];
   if (notRerunnable) parts.push(`${notRerunnable} game(s) couldn't be re-run (imported before this feature — re-paste them for the latest calculations)`);
   if (reErrorLines) parts.push(`${reErrorLines} line(s) skipped across the re-run games (see console)`);
+  if (reMergeMsg) parts.push(reMergeMsg);
   el("gcRerunMsg").textContent = parts.join(" — ") + ".";
 });
 
 function renderGcGamesTable() {
   const opp = currentOpponent();
+  const keepBox = el("gcKeepSeparateInput");
+  if (keepBox && document.activeElement !== keepBox) keepBox.value = ((opp && opp.keepSeparateNames) || []).join("\n");
   const tbody = document.querySelector("#gcGamesTable tbody");
   tbody.innerHTML = "";
   if (!opp) return;

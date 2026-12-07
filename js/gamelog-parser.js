@@ -729,3 +729,55 @@ function computeStaffReport(gameLogs, myTeam) {
 
   return { perPitcherGames, gsCounts, reliefCounts, sincePitched, totalGames: relevantGames.length };
 }
+
+// ---------- Similar-name merging ----------
+// GameChanger sometimes writes the same hitter two ways across games ("B Holland" in one
+// log, "Boston Holland" in another). This folds the initial form into the one full name it
+// obviously belongs to, per team, across every game of an opponent. It only merges when it
+// is unambiguous: exactly one full name on that team shares the initial + last name. If two
+// full names fit (e.g. Kyle and Kevin Garrett), nothing is merged. Names listed in
+// keepSeparate (short forms like "B Holland") are never merged.
+// Mutates the games' events/steals/scores/etc. in place; safe to run repeatedly.
+// Returns { merges: [{team, from, to}], ambiguous: [{team, name, options}] }.
+function glogMergeSimilarNames(gameLogs, keepSeparate) {
+  const keep = new Set((keepSeparate || []).map(n => String(n).trim().toLowerCase()));
+  const NAME_FIELDS = [
+    ["events", "batter", "team"], ["events", "pitcher", "pitcherTeam"],
+    ["steals", "runner", "team"], ["steals", "pitcher", "pitcherTeam"],
+    ["scores", "name", "team"], ["scores", "pitcher", "pitcherTeam"],
+    ["pickedOff", "runner", "team"], ["fieldingErrors", "fielder", "team"],
+    ["fieldingPutouts", "fielder", "team"],
+  ];
+  const splitName = n => {
+    const m = /^(\S+)\s+(\S.*)$/.exec((n || "").trim());
+    if (!m) return null;
+    return { first: m[1].replace(/\.$/, ""), last: m[2] };
+  };
+  // 1) every name seen, per team
+  const seen = {}; // team -> Set(name)
+  const note = (team, name) => { if (!team || !name) return; (seen[team] = seen[team] || new Set()).add(name); };
+  (gameLogs || []).forEach(g => NAME_FIELDS.forEach(([arr, f, tf]) => (g[arr] || []).forEach(o => note(o[tf], o[f]))));
+  // 2) build alias map per team
+  const alias = {}; // team -> { short: full }
+  const merges = [], ambiguous = [];
+  Object.keys(seen).forEach(team => {
+    const names = Array.from(seen[team]);
+    const fulls = names.filter(n => { const s = splitName(n); return s && s.first.length > 1; });
+    names.forEach(n => {
+      const s = splitName(n);
+      if (!s || s.first.length !== 1 || keep.has(n.toLowerCase())) return;
+      const options = fulls.filter(f => {
+        const fs = splitName(f);
+        return fs.last.toLowerCase() === s.last.toLowerCase() && fs.first[0].toLowerCase() === s.first.toLowerCase();
+      });
+      if (options.length === 1) { (alias[team] = alias[team] || {})[n] = options[0]; merges.push({ team, from: n, to: options[0] }); }
+      else if (options.length > 1) ambiguous.push({ team, name: n, options });
+    });
+  });
+  // 3) rewrite
+  (gameLogs || []).forEach(g => NAME_FIELDS.forEach(([arr, f, tf]) => (g[arr] || []).forEach(o => {
+    const a = alias[o[tf]];
+    if (a && a[o[f]]) o[f] = a[o[f]];
+  })));
+  return { merges, ambiguous };
+}
