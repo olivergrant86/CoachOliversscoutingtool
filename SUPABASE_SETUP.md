@@ -247,3 +247,13 @@ paste that back for help debugging. The most likely culprits, in order:
   output for a red error message)
 - Email confirmation is still required and the account hasn't been
   confirmed yet
+
+## Admin: combining teams with similar names
+
+Migration `scout_admin_team_merge` adds:
+
+- `scout_admin_team_names()`: admin only (others get `[]`). Returns every team record's game matchups and the batter names seen per team. The Admin tab uses it to suggest names like "Westmoor" / "Westmoore" that are probably the same team.
+- `scout_admin_rename_team_notes(opp, from_team, to_team)`: admin only. Moves player notes (`note_key` "Team|Player") to the combined team name.
+- `scout_notes_guard` now lets a team's manager change a note's `note_key`.
+
+Combining rewrites the names inside `opponents.data.gameLogs` (a version-checked update). "Not the same team" stores the pair in `data.keepSeparateTeams`, so it isn't suggested again.

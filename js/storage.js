@@ -324,6 +324,72 @@ async function scoutQabDelete(id) {
   if (error) throw error;
 }
 
+/* ---------- admin: teams that might be the same ---------- */
+
+// Every opponent record with its games' home/visitor names and the hitters under each name.
+async function scoutAdminTeamNames() {
+  const { data, error } = await supabaseClient.rpc("scout_admin_team_names");
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
+// Reads one opponent record fresh, lets `change(data)` edit its season data, and writes it back
+// only if nobody saved that record in between.
+async function scoutAdminEditOpponentData(oppId, change) {
+  const { data: row, error } = await supabaseClient.from(SCOUT_OPP_TABLE)
+    .select("id, name, data, version").eq("id", oppId).maybeSingle();
+  if (error) throw error;
+  if (!row) throw new Error("That team record no longer exists.");
+  const data = row.data && typeof row.data === "object" ? row.data : {};
+  change(data);
+  const { data: rows, error: upErr } = await supabaseClient.from(SCOUT_OPP_TABLE)
+    .update({ data }).eq("id", oppId).eq("version", row.version).select("version");
+  if (upErr) throw upErr;
+  if (!rows || !rows.length) throw scoutConflictError(row.name);
+  return rows[0].version;
+}
+
+// Combines several spellings of one team into `toName` inside one opponent record: every game's
+// home/visitor name and every play's team, then the player notes. `keepPairs` = [[a, b], ...]
+// pairs to never suggest again.
+async function scoutAdminMergeTeams(oppId, fromNames, toName, keepPairs) {
+  const from = new Set(fromNames.filter(n => n !== toName));
+  await scoutAdminEditOpponentData(oppId, data => {
+    (data.gameLogs || []).forEach(g => {
+      if (from.has(g.homeTeamName)) g.homeTeamName = toName;
+      if (from.has(g.visitorTeamName)) g.visitorTeamName = toName;
+      Object.keys(g).forEach(k => {
+        if (!Array.isArray(g[k])) return;
+        g[k].forEach(o => {
+          if (!o || typeof o !== "object") return;
+          if (from.has(o.team)) o.team = toName;
+          if (from.has(o.pitcherTeam)) o.pitcherTeam = toName;
+        });
+      });
+    });
+    // The same hitter may now appear as "B Holland" and "Boston Holland" under one name.
+    if (typeof glogMergeSimilarNames === "function") glogMergeSimilarNames(data.gameLogs || [], data.keepSeparateNames || []);
+    const keep = (Array.isArray(data.keepSeparateTeams) ? data.keepSeparateTeams : [])
+      .filter(p => Array.isArray(p) && !from.has(p[0]) && !from.has(p[1]));
+    (keepPairs || []).forEach(p => keep.push(p.slice().sort()));
+    data.keepSeparateTeams = keep;
+  });
+  for (const name of from) {
+    const { error } = await supabaseClient.rpc("scout_admin_rename_team_notes", { opp: oppId, from_team: name, to_team: toName });
+    if (error) throw error;
+  }
+}
+
+// Remembers that these names are different teams, so they aren't suggested again.
+async function scoutAdminKeepTeamsSeparate(oppId, pairs) {
+  await scoutAdminEditOpponentData(oppId, data => {
+    const keep = Array.isArray(data.keepSeparateTeams) ? data.keepSeparateTeams : [];
+    const have = new Set(keep.map(p => JSON.stringify(p)));
+    pairs.forEach(p => { const k = p.slice().sort(); if (!have.has(JSON.stringify(k))) keep.push(k); });
+    data.keepSeparateTeams = keep;
+  });
+}
+
 function newOpponent(name) {
   return {
     id: "opp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
