@@ -301,6 +301,30 @@ const SIT_CSS = `
 .sit-cmp-t th:first-child,.sit-cmp-t td:first-child{text-align:left;}
 .sit-cmp-t thead th{background:#1c2733;color:#fff;font-size:11.5px;}
 .sit-cmp-t .edge{font-weight:900;color:#b3352c;}
+.sit-h2h-top{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin:6px 0 10px;}
+.sit-h2h-team{font-size:18px;font-weight:900;}
+.sit-h2h-team span{display:block;font-size:11px;font-weight:600;color:#5c6b78;}
+.sit-h2h-team.cb{text-align:right;}
+.sit-h2h-verdict{text-align:center;font-size:13px;}
+.sit-h2h-verdict .big{font-size:30px;font-weight:900;line-height:1.1;}
+.ca{color:#b3352c;}.cb{color:#1c2733;}
+.sit-h2h-sec{margin-top:10px;}
+.sit-h2h-h{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;font-weight:900;letter-spacing:.07em;border-bottom:1.5px solid #1c2733;padding-bottom:3px;margin-bottom:4px;}
+.sit-h2h-score{letter-spacing:0;font-weight:700;}
+.sit-h2h-row{display:grid;grid-template-columns:72px 1fr 72px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #eef0f2;}
+.sit-h2h-v{font-size:14px;font-variant-numeric:tabular-nums;}
+.sit-h2h-v.b{text-align:right;}
+.w-a .sit-h2h-v.a{font-weight:900;color:#b3352c;}
+.w-b .sit-h2h-v.b{font-weight:900;color:#1c2733;}
+.sit-h2h-row:not(.w-a) .sit-h2h-v.a,.sit-h2h-row:not(.w-b) .sit-h2h-v.b{color:#5c6b78;}
+.sit-h2h-l{font-size:12.5px;font-weight:700;text-align:center;}
+.sit-h2h-sub{font-size:10.5px;font-weight:500;color:#5c6b78;}
+.sit-h2h-bar{display:flex;height:9px;border-radius:5px;overflow:hidden;margin-top:3px;background:#eef0f2;}
+.sit-h2h-bar .ba{background:#b3352c;}.sit-h2h-bar .bb{background:#1c2733;}
+.w-b .sit-h2h-bar .ba,.w-a .sit-h2h-bar .bb{opacity:.35;}
+.sit-h2h-row:not(.w-a):not(.w-b) .sit-h2h-bar span{opacity:.35;}
+.sit-h2h-bar.neutral span{background:#9aa5ae !important;opacity:.5;}
+@media (max-width:520px){.sit-h2h-row{grid-template-columns:58px 1fr 58px;gap:5px;}.sit-h2h-v{font-size:12.5px;}.sit-h2h-team{font-size:15px;}.sit-h2h-verdict .big{font-size:24px;}}
 .sit-swatch{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:middle;}
 `;
 
@@ -426,6 +450,195 @@ function sitCompareHtml(a, b) {
     </div>`;
 }
 
+
+/* ===================== head-to-head scorecard ===================== */
+
+// Every stat we can work out from the imports, for one team. Hitting = their at-bats; pitching =
+// at-bats against their pitchers; defense = errors made in the field; scoring = runs both ways.
+function sitH2HStats(key) {
+  const cut = key.indexOf("::");
+  const opp = cut > 0 && state.opponents[key.slice(0, cut)];
+  const team = key.slice(cut + 2);
+  if (!opp) return null;
+  const logs = (opp.gameLogs || []).filter(g => (g.events || []).some(e => e.team === team));
+  const bat = logs.flatMap(g => g.events.filter(e => e.team === team));
+  const pit = logs.flatMap(g => g.events.filter(e => e.pitcherTeam === team));
+  const steals = logs.flatMap(g => (g.steals || []).filter(s => s.team === team));
+  const errs = logs.flatMap(g => (g.fieldingErrors || []).filter(f => f.team === team));
+  const outs = logs.flatMap(g => (g.outsLog || []).filter(o => o.team === team)).reduce((a, o) => a + (o.outs || 0), 0);
+  const G = logs.length;
+
+  const line = ev => {
+    const pa = ev.length;
+    const bb = ev.filter(e => e.code === "BB").length, hbp = ev.filter(e => e.code === "HBP").length;
+    const sf = ev.filter(e => e.code === "SF").length, sac = ev.filter(e => e.code === "SAC").length;
+    const ab = ev.filter(e => !["BB", "HBP", "SF", "SAC", "CI"].includes(e.code)).length;
+    const h = ev.filter(e => e.isHit).length, k = ev.filter(e => e.code === "K").length;
+    const tb = ev.reduce((a, e) => a + ({ "1B": 1, "2B": 2, "3B": 3, HR: 4 }[e.code] || 0), 0);
+    const hr = ev.filter(e => e.code === "HR").length;
+    const bip = ev.filter(e => e.isBip && e.code !== "SAC").length;
+    const ld = ev.filter(e => e.isBip && (e.code === "LO" || /line drive|\blines\b/i.test(e.raw || ""))).length;
+    let pitches = 0, swings = 0, whiffs = 0, strikes = 0, fp = 0, fpStrike = 0, fpSwing = 0, twoK = 0;
+    ev.forEach(e => {
+      const ps = e.pitches || [];
+      pitches += ps.length;
+      ps.forEach((p, i) => {
+        if (p.swing) { swings++; if (p.type === "strike_swinging") whiffs++; }
+        if (p.type !== "ball") strikes++;
+        if (i === 0) { fp++; if (p.type !== "ball") fpStrike++; if (p.swing) fpSwing++; }
+      });
+      let after = 0, saw = false;
+      ps.forEach(p => { if (saw) after++; if (/-2$/.test(p.countBefore || "")) saw = true; });
+      if (saw && after >= 3) twoK++;
+    });
+    const obpDen = ab + bb + hbp + sf;
+    return {
+      pa, ab, h, k, bb, hbp, hr, tb,
+      avg: ab ? h / ab : null, obp: obpDen ? (h + bb + hbp) / obpDen : null, slg: ab ? tb / ab : null,
+      kPct: pa ? k / pa * 100 : null, bbPct: pa ? (bb + hbp) / pa * 100 : null,
+      xbhPct: pa ? ev.filter(e => e.isXbh).length / pa * 100 : null,
+      babip: (ab - k - hr + sf) > 0 ? (h - hr) / (ab - k - hr + sf) : null,
+      ldPct: bip ? ld / bip * 100 : null,
+      contact: swings ? (swings - whiffs) / swings * 100 : null, whiff: swings ? whiffs / swings * 100 : null,
+      ppa: pa ? pitches / pa : null, strikePct: pitches ? strikes / pitches * 100 : null,
+      fpsPct: fp ? fpStrike / fp * 100 : null, fpSwing: fp ? fpSwing / fp * 100 : null,
+      battle: pa ? twoK / pa * 100 : null, sac, pitches,
+    };
+  };
+  const B = line(bat), P = line(pit);
+  if (B.obp != null && B.slg != null) B.ops = B.obp + B.slg;
+  if (P.obp != null && P.slg != null) P.ops = P.obp + P.slg;
+
+  // Runs for and against, game by game, for runs a game and the win-loss record.
+  let rf = 0, ra = 0, w = 0, l = 0, scoredGames = 0;
+  logs.forEach(g => {
+    const sc = g.scores || [];
+    if (!sc.length && !g.events.length) return;
+    const f = sc.filter(x => x.team === team).length, a = sc.filter(x => x.team && x.team !== team && x.team !== "Unknown").length;
+    rf += f; ra += a; scoredGames++;
+    if (f > a) w++; else if (a > f) l++;
+  });
+  const ip = outs / 3;
+  return {
+    team, games: G, bat: B, pit: P,
+    rpg: scoredGames ? rf / scoredGames : null, rapg: scoredGames ? ra / scoredGames : null,
+    diff: scoredGames ? (rf - ra) / scoredGames : null, winPct: (w + l) ? w / (w + l) * 100 : null, w, l,
+    sbg: G ? steals.length / G : null,
+    sbPct: steals.length ? steals.filter(x => x.type === "SB").length / steals.length * 100 : null,
+    sacg: G ? B.sac / G : null,
+    era7: ip >= 3 ? ra / ip * 7 : null,
+    whip: ip >= 3 ? (P.h + P.bb + P.hbp) / ip : null,
+    k7: ip >= 3 ? P.k / ip * 7 : null, bb7: ip >= 3 ? (P.bb + P.hbp) / ip * 7 : null,
+    errg: G ? errs.length / G : null,
+  };
+}
+
+const sitF3 = v => v.toFixed(3).replace(/^0/, "").replace(/^-0/, "-");
+const sitFp0 = v => Math.round(v) + "%";
+const sitF1 = v => v.toFixed(1);
+const sitF2 = v => v.toFixed(2);
+// [label, how to read it, value getter, format, higher is better?]
+const SIT_H2H = [
+  ["Scoring", [
+    ["Win %", "games won (of games with a result)", s => s.winPct, (v, s) => `${sitFp0(v)} <span class="sit-h2h-sub">${s.w}-${s.l}</span>`, true],
+    ["Runs per game", "", s => s.rpg, sitF2, true],
+    ["Runs allowed per game", "", s => s.rapg, sitF2, false],
+    ["Run differential", "per game", s => s.diff, v => (v > 0 ? "+" : "") + sitF2(v), true],
+  ]],
+  ["Hitting", [
+    ["AVG", "batting average", s => s.bat.avg, sitF3, true],
+    ["OBP", "on-base percentage", s => s.bat.obp, sitF3, true],
+    ["SLG", "slugging", s => s.bat.slg, sitF3, true],
+    ["OPS", "OBP + SLG", s => s.bat.ops, sitF3, true],
+    ["Extra-base hits", "% of plate appearances", s => s.bat.xbhPct, v => sitF1(v) + "%", true],
+    ["Line drives", "% of balls in play", s => s.bat.ldPct, sitFp0, true],
+    ["BABIP", "average on balls in play", s => s.bat.babip, sitF3, true],
+  ]],
+  ["Plate discipline", [
+    ["Strikeout %", "", s => s.bat.kPct, sitFp0, false],
+    ["Walk + HBP %", "", s => s.bat.bbPct, sitFp0, true],
+    ["Contact %", "swings that touch the ball", s => s.bat.contact, sitFp0, true],
+    ["Pitches per PA", "", s => s.bat.ppa, sitF2, true],
+    ["2-strike battles", "% of PAs with 3+ pitches at 2 strikes", s => s.bat.battle, sitFp0, true],
+  ]],
+  ["Baserunning", [
+    ["Steal tries per game", "", s => s.sbg, sitF1, true],
+    ["Steal success", "", s => s.sbPct, sitFp0, true],
+    ["Sac bunts per game", "a style, not scored", s => s.sacg, sitF2, null],
+  ]],
+  ["Pitching", [
+    ["Runs allowed per 7 inn", "all runs, earned or not", s => s.era7, sitF2, false],
+    ["WHIP", "walks + hits per inning", s => s.whip, sitF2, false],
+    ["Strikeouts per 7 inn", "", s => s.k7, sitF1, true],
+    ["Walks per 7 inn", "BB + HBP", s => s.bb7, sitF1, false],
+    ["Opponent AVG", "", s => s.pit.avg, sitF3, false],
+    ["Opponent OPS", "", s => s.pit.ops, sitF3, false],
+    ["Strike %", "of all pitches", s => s.pit.strikePct, sitFp0, true],
+    ["First-pitch strikes", "", s => s.pit.fpsPct, sitFp0, true],
+    ["Opponent whiff %", "swings and misses", s => s.pit.whiff, sitFp0, true],
+  ]],
+  ["Defense", [
+    ["Errors per game", "", s => s.errg, sitF2, false],
+  ]],
+];
+
+function sitH2HHtml(A, B) {
+  const tally = {};
+  let aw = 0, bw = 0;
+  const sections = SIT_H2H.map(([sec, rows]) => {
+    let sa = 0, sb = 0;
+    const body = rows.map(([label, note, get, fmt, higher]) => {
+      const va = get(A), vb = get(B);
+      if (va == null && vb == null) return "";
+      let win = "";
+      if (va != null && vb != null && higher !== null) {
+        const gap = Math.abs(va - vb), base = Math.max(Math.abs(va), Math.abs(vb), 1e-9);
+        if (gap / base >= 0.03) win = (higher ? va > vb : va < vb) ? "a" : "b";
+      }
+      if (win === "a") sa++; if (win === "b") sb++;
+      // The bar: each team's share of the edge. For "lower is better" the other team's number counts for them.
+      let share = 50;
+      if (va != null && vb != null && higher !== null) {
+        const lo = Math.min(va, vb, 0);
+        const x = va - lo, y = vb - lo;
+        const pa = x + y > 0 ? x / (x + y) : 0.5;
+        share = Math.round((higher ? pa : 1 - pa) * 100);
+        share = Math.max(8, Math.min(92, share));
+      }
+      return `<div class="sit-h2h-row${win ? " w-" + win : ""}">
+        <div class="sit-h2h-v a">${va == null ? "—" : fmt(va, A)}</div>
+        <div class="sit-h2h-mid">
+          <div class="sit-h2h-l">${label}${note ? ` <span class="sit-h2h-sub">${note}</span>` : ""}</div>
+          <div class="sit-h2h-bar${higher === null ? " neutral" : ""}"><span class="ba" style="width:${share}%"></span><span class="bb" style="width:${100 - share}%"></span></div>
+        </div>
+        <div class="sit-h2h-v b">${vb == null ? "—" : fmt(vb, B)}</div>
+      </div>`;
+    }).join("");
+    aw += sa; bw += sb;
+    tally[sec] = [sa, sb];
+    if (!body) return "";
+    const lead = sa > sb ? A.team : sb > sa ? B.team : "Even";
+    return `<div class="sit-h2h-sec"><div class="sit-h2h-h"><span>${sec.toUpperCase()}</span>
+      <span class="sit-h2h-score"><b class="ca">${sa}</b> – <b class="cb">${sb}</b> · ${sitEsc(lead)}</span></div>${body}</div>`;
+  }).join("");
+  const verdict = aw > bw ? `${sitEsc(A.team)} has the edge in ${aw} of ${aw + bw} stats with a clear gap`
+    : bw > aw ? `${sitEsc(B.team)} has the edge in ${bw} of ${aw + bw} stats with a clear gap` : `Dead even — ${aw} stats each`;
+  const secLine = Object.entries(tally).filter(([, [x, y]]) => x + y).map(([k, [x, y]]) => `${k} ${x}–${y}`).join(" · ");
+  return `
+    <div class="sit-sec sit-h2h">
+      <div class="sit-h">HEAD-TO-HEAD · EVERY STAT</div>
+      <div class="sit-h2h-top">
+        <div class="sit-h2h-team ca">${sitEsc(A.team)}<span>${A.games} games</span></div>
+        <div class="sit-h2h-verdict"><div class="big"><b class="ca">${aw}</b> – <b class="cb">${bw}</b></div><div>${verdict}</div><div class="sit-h2h-sub">${secLine}</div></div>
+        <div class="sit-h2h-team cb">${sitEsc(B.team)}<span>${B.games} games</span></div>
+      </div>
+      ${sections}
+      <p class="sit-cov">The longer bar has the edge; for stats where lower is better (strikeouts, runs allowed, WHIP, errors) the bar already
+        accounts for it. A stat only counts as a win when the gap is at least 3%. Each team's numbers come from the games imported for it,
+        so a team that played a tougher schedule can look worse than it is.</p>
+    </div>`;
+}
+
 let sitCmp = { a: "", b: "" };
 
 function sitRenderCompare() {
@@ -453,7 +666,8 @@ function sitRenderCompare() {
   pa.innerHTML = opts(sitCmp.a);
   pb.innerHTML = `<option value="none">— just one team —</option>` + opts(sitCmp.b);
   const A = sitProfile(sitCmp.a), B = sitCmp.b && sitCmp.b !== "none" ? sitProfile(sitCmp.b) : null;
-  holder.innerHTML = A ? `<style>${SIT_CSS}</style>${sitCompareHtml(A, B)}` : "";
+  const HA = sitH2HStats(sitCmp.a), HB = B ? sitH2HStats(sitCmp.b) : null;
+  holder.innerHTML = A ? `<style>${SIT_CSS}</style>${sitCompareHtml(A, B)}${HA && HB ? `<div class="sit-wrap" style="margin-top:18px;">${sitH2HHtml(HA, HB)}</div>` : ""}` : "";
 }
 
 (function sitWire() {
