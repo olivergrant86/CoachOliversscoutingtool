@@ -32,6 +32,7 @@ const QAB_PITCHES = [
   { code: "IP",  label: "In Play",       cls: "inplay" },
   { code: "HBP", label: "HBP",           cls: "neutral" },
 ];
+const QAB_SWINGS = new Set(["SS", "F", "IP"]);
 const QAB_PITCH_LABEL = { B: "Ball", CS: "Called strike", SS: "Swing and miss", F: "Foul", IP: "In play", HBP: "Hit by pitch" };
 const QAB_END_LABEL = { BB: "Walk", HBP: "Hit by pitch", K: "Strikeout swinging", KL: "Strikeout looking", IP: "Ball in play" };
 
@@ -116,7 +117,7 @@ function qabSanitizeGame(g) {
     spot: Number.isInteger(a.spot) ? a.spot : 1,
     name: String(a.name || "").trim().slice(0, 40),
     inning: Number.isInteger(a.inning) ? a.inning : 1,
-    pitches: Array.isArray(a.pitches) ? a.pitches.filter(p => p && QAB_PITCH_LABEL[p.c]).map(p => ({ c: p.c, b: p.b | 0, s: p.s | 0 })) : [],
+    pitches: Array.isArray(a.pitches) ? a.pitches.filter(p => p && QAB_PITCH_LABEL[p.c]).map(qabCleanPitch) : [],
     end: a.end,
     contact: a.contact === "HH" || a.contact === "WK" ? a.contact : null,
     result: ["H", "O", "E"].includes(a.result) ? a.result : null,
@@ -130,7 +131,15 @@ function qabSanitizeGame(g) {
     opponent: String(g.opponent || "").trim().slice(0, 80),
     goal, lineup: lineup.slice(0, 15), abs,
     teamKey: typeof g.teamKey === "string" ? g.teamKey.slice(0, 200) : "",
+    chaseOn: !!g.chaseOn,   // games charted since "out of the zone" could be marked count toward chase %
   };
+}
+
+// z = 1 marks a swing at a pitch out of the zone (a chase), tapped on the at-bat review.
+function qabCleanPitch(p) {
+  const o = { c: p.c, b: p.b | 0, s: p.s | 0 };
+  if (p.z && QAB_SWINGS.has(p.c)) o.z = 1;
+  return o;
 }
 
 function qabSanitizeState(raw) {
@@ -144,7 +153,7 @@ function qabSanitizeState(raw) {
   s.inning = int(raw.inning, 1, 30, 1);
   s.balls = int(raw.balls, 0, 3, 0);
   s.strikes = int(raw.strikes, 0, 2, 0);
-  s.pitches = Array.isArray(raw.pitches) ? raw.pitches.filter(p => p && QAB_PITCH_LABEL[p.c]).map(p => ({ c: p.c, b: p.b | 0, s: p.s | 0 })) : [];
+  s.pitches = Array.isArray(raw.pitches) ? raw.pitches.filter(p => p && QAB_PITCH_LABEL[p.c]).map(qabCleanPitch) : [];
   if (raw.pending && QAB_END_LABEL[raw.pending.end]) {
     const p = raw.pending;
     s.pending = {
@@ -187,7 +196,7 @@ function qabSpotName(st, spot) {
 
 function qabStartGame(st, opts) {
   const lineup = (opts.lineup || []).map(n => String(n || "").trim());
-  st.game = qabSanitizeGame({ id: qabNewId(), date: opts.date, opponent: opts.opponent, goal: opts.goal, lineup, abs: [], teamKey: opts.teamKey || "" });
+  st.game = qabSanitizeGame({ id: qabNewId(), date: opts.date, opponent: opts.opponent, goal: opts.goal, lineup, abs: [], teamKey: opts.teamKey || "", chaseOn: true });
   st.spot = 1; st.inning = 1; st.balls = 0; st.strikes = 0; st.pitches = []; st.pending = null;
   st.history = []; st.last = "Game started — first hitter up"; st.dirty = true;
 }
@@ -433,6 +442,10 @@ function qabRenderSetup(st, ui, ctx) {
         <button class="gd-btn small" data-qab="clear-lineup">Clear names</button>
         <button class="gd-btn primary big" data-qab="start">Start charting</button>
       </div>
+      <div class="qab-cards-cta">
+        <div><strong>Hitter report cards</strong><div class="hint" style="margin:0;">A one-page season trend for each hitter — QAB %, contact and chase. Print one and hand it to the player.</div></div>
+        <button class="gd-btn small" data-qab="hc-cards">Open</button>
+      </div>
       <h3 style="margin:18px 0 6px;">Games charted this season</h3>
       ${ctx.loading ? `<p class="hint">Loading your games…</p>` : pastHtml}
       ${ctx.loadError ? `<p class="hint">${qabEsc(ctx.loadError)}</p>` : ""}
@@ -498,6 +511,15 @@ function qabRenderReview(st, ui) {
       </div>
     </div>`;
 
+  const swings = st.pitches.map((pt, i) => ({ pt, i })).filter(x => QAB_SWINGS.has(x.pt.c));
+  const chase = swings.length && st.game.chaseOn ? `
+    <div class="qab-q">
+      <div class="qab-q-l">ANY SWINGS OUT OF THE ZONE? (optional · tap the chases)</div>
+      <div class="qab-opts qab-chase">
+        ${swings.map(x => qabToggle("chase", !!x.pt.z, `#${x.i + 1} ${QAB_PITCH_LABEL[x.pt.c]} (${x.pt.b}-${x.pt.s})`, ` data-i="${x.i}"`)).join("")}
+      </div>
+    </div>` : "";
+
   const chips = reasons.length
     ? reasons.map(r => `<span class="qab-why${r === "2K" || r === "6P" ? " auto" : ""}">${qabEsc(QAB_REASON_LABEL[r])}${r === "2K" || r === "6P" ? " · auto" : ""}</span>`).join("")
     : `<span class="qab-why none">No quality box checked</span>`;
@@ -509,7 +531,7 @@ function qabRenderReview(st, ui) {
         <div><div class="qab-q-l">AT-BAT OVER</div><div class="qab-review-end">${qabEsc(QAB_END_LABEL[p.end])}</div></div>
         <div class="qab-review-pc">${st.pitches.length} pitch${st.pitches.length === 1 ? "" : "es"}</div>
       </div>
-      ${contact}${help}
+      ${contact}${chase}${help}
       <div class="qab-verdict${q ? " yes" : " no"}">
         <div class="qab-verdict-top"><span>${q ? "QUALITY AT-BAT ✓" : "NOT A QUALITY AT-BAT"}</span>
           <span class="qab-verdict-n">${reasons.length ? `${reasons.length} way${reasons.length === 1 ? "" : "s"}` : ""}</span></div>
@@ -585,6 +607,7 @@ function qabRenderLive(st, ui) {
       </div>
       <div class="gd-row qab-endrow">
         <button class="gd-btn small" data-qab="edit-lineup">Edit lineup</button>
+        <button class="gd-btn small" data-qab="hc-cards">Hitter cards</button>
         <button class="gd-btn small danger" data-qab="finish">Finish game</button>
       </div>
     </div>`;
@@ -797,6 +820,11 @@ function renderQab() {
   const actions = document.getElementById("qabActions");
   const st = qabState;
 
+  if (qabUi.view === "cards" && typeof hcRender === "function") {
+    hcRender(holder, actions, qabAllGames());
+    return;
+  }
+
   if (qabUi.view === "report") {
     const game = qabUi.reportId ? qabAllGames().find(g => g.id === qabUi.reportId) : st.game;
     actions.innerHTML = `<button class="gd-btn small" data-qab="close-report">◀ Back</button><button class="gd-btn small primary" data-qab="print">Print</button>`;
@@ -887,6 +915,10 @@ function qabPlaceName(name) {
 function qabAction(action, ds) {
   const st = qabState, ui = qabUi;
   ui.msg = "";
+  if (action.startsWith("hc-") && typeof hcAction === "function") {
+    if (hcAction(action, ds, qabAllGames())) renderQab();
+    return;
+  }
   let changed = false;
   switch (action) {
     case "start": {
@@ -940,6 +972,14 @@ function qabAction(action, ds) {
     case "contact": qabRemember(st); st.pending.contact = st.pending.contact === ds.v ? null : ds.v; changed = true; break;
     case "result": qabRemember(st); st.pending.result = st.pending.result === ds.v ? null : ds.v; changed = true; break;
     case "help": qabRemember(st); st.pending.help[ds.v] = !st.pending.help[ds.v]; changed = true; break;
+    case "chase": {
+      const pt = st.pitches[parseInt(ds.i, 10)];
+      if (!pt || !QAB_SWINGS.has(pt.c)) break;
+      qabRemember(st);
+      if (pt.z) delete pt.z; else pt.z = 1;
+      changed = true;
+      break;
+    }
     case "override": qabRemember(st); st.pending.override = ds.v || null; changed = true; break;
     case "save": {
       const r = qabSaveAb(st);
@@ -1079,7 +1119,10 @@ function qabOpen() {
     qabAction(btn.dataset.qab, btn.dataset);
   };
   holder.addEventListener("click", onClick);
-  holder.addEventListener("change", e => { if (e.target.id === "qabTeam") qabPickTeam(); });
+  holder.addEventListener("change", e => {
+    if (e.target.id === "qabTeam") qabPickTeam();
+    if (e.target.id === "hcYear") qabAction("hc-year", { year: e.target.value });
+  });
   holder.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabRefreshChips(); });
   holder.addEventListener("focusin", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabLastSlot = parseInt(e.target.dataset.qabLineup, 10); });
   // A hitter button takes focus away from the box first, so remember the box on pointerdown too.
