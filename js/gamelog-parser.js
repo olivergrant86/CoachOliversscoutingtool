@@ -16,12 +16,16 @@ const GLOG_HEADERS = new Set([
   "Strikeout","Fly Out","Ground Out","Pop Out","Line Out","Single","Double",
   "Triple","Home Run","Walk","Hit By Pitch","Error","Fielder's Choice",
   "Double Play","Triple Play","Runner Out","Dropped 3rd Strike","Sac Fly","Sac Bunt",
+  // GameChanger's other labels for the same kinds of plays. Before these were listed, each of
+  // these plays was swallowed into the play next to it (and lost from the stats).
+  "Sacrifice Fly","Sacrifice Bunt","Intentional Walk","Infield Fly","FC Double Play",
+  "Batter Out","Offensive Interference","Catcher's Interference","Inning Ended",
 ]);
 
 const GLOG_INNING_RE = /^(Top|Bottom)\s+\d/;
 const GLOG_NAME = "[A-Z][\\w.']*(?:\\s[A-Z][\\w.']*)*(?:\\sJr\\.)?";
 const GLOG_NARRATIVE_START_RE = new RegExp(
-  `^(${GLOG_NAME})\\s(strikes|flies|grounds|pops|lines|singles|doubles|triples|homers|walks|is hit|reaches|hits)`
+  `^(${GLOG_NAME})\\s(strikes|flies|grounds|pops|lines|singles|doubles|triples|homers|walks|is hit|is intentionally|reaches|hits|sacrifices|bunts|out)\\b`
 );
 const GLOG_STEAL_RE = new RegExp(`(${GLOG_NAME})\\ssteals\\s(2nd|3rd|home)`, "g");
 const GLOG_CS_RE = new RegExp(`(${GLOG_NAME})\\s(?:caught stealing|out at)\\s(2nd|3rd|home)`, "g");
@@ -72,6 +76,15 @@ function glogHeaderToCode(header) {
     case "Sac Fly": return { code: "SF", isBip: true };
     case "Sac Bunt": return { code: "SAC", isBip: true };
     case "Dropped 3rd Strike": return { code: "K", isBip: false };
+    case "Sacrifice Fly": return { code: "SF", isBip: true };
+    case "Sacrifice Bunt": return { code: "SAC", isBip: true };
+    case "Intentional Walk": return { code: "BB", isBip: false };
+    case "Infield Fly": return { code: "PU", isBip: true };
+    case "FC Double Play": return { code: "FC", isBip: true, isGIDP: true };
+    // An out that isn't a strikeout or a fielded ball ("out (other)", batter interference).
+    case "Batter Out":
+    case "Offensive Interference": return { code: "OUT", isBip: false };
+    case "Catcher's Interference": return { code: "CI", isBip: false };
     default: return null;
   }
 }
@@ -208,11 +221,11 @@ function glogFindActivePitcher(fullText) {
  * come from the base behind. Good for situational splits, not an official record.
  */
 const GLOG_BASE_NUM = { "1st": 1, "2nd": 2, "3rd": 3, home: 4 };
-const GLOG_BATTER_BASE = { "1B": 1, "2B": 2, "3B": 3, HR: 4, BB: 1, HBP: 1, E: 1, FC: 1 };
+const GLOG_BATTER_BASE = { "1B": 1, "2B": 2, "3B": 3, HR: 4, BB: 1, HBP: 1, E: 1, FC: 1, CI: 1 };
 const GLOG_RUN_ADV_RE = new RegExp(`^(${GLOG_NAME})\\s(?:advances to|steals|to)\\s(1st|2nd|3rd|home)\\b`);
 const GLOG_RUN_SCORES_RE = new RegExp(`^(${GLOG_NAME})\\sscores\\b`);
 const GLOG_RUN_OUT_RE = new RegExp(`^(${GLOG_NAME})\\s(?:caught stealing|out at|out advancing|picked off|thrown out|doubled off|is out|out on)\\b`);
-const GLOG_RUN_STAYS_RE = new RegExp(`^(${GLOG_NAME})\\sremains at\\s(1st|2nd|3rd)\\b`);
+const GLOG_RUN_STAYS_RE = new RegExp(`^(${GLOG_NAME})\\s(?:remains at|held up at|stays at)\\s(1st|2nd|3rd)\\b`);
 const GLOG_RUN_SUB_RE = new RegExp(`^(?:Courtesy runner\\s|Pinch runner\\s)?(${GLOG_NAME})\\s(?:in for|runs for|pinch runs for)\\s(?:runner\\s)?(${GLOG_NAME})$`);
 
 function glogBasesMask(onBase) {
@@ -430,7 +443,7 @@ function parseGameLogText(text, disambiguation, lineupSize) {
       wildPitches.push({ pitcher: activePitcher, side: fieldingSide });
     }
 
-    if (block.header === "Runner Out") return; // baserunning out only, no batter PA
+    if (block.header === "Runner Out" || block.header === "Inning Ended") return; // baserunning only, no batter PA
 
     const mapping = glogHeaderToCode(block.header);
     if (!mapping) return;
@@ -472,7 +485,7 @@ function parseGameLogText(text, disambiguation, lineupSize) {
       seq,                  // play order within the game, so runs after this play can be counted
       basesBefore,          // runners on when the at-bat started: 1 = 1st, 2 = 2nd, 4 = 3rd (summed)
       stealTry: stealAttemptsWithCount.length, // steal attempts during this at-bat
-      isBunt: lowerNarrative.includes("bunt"),
+      isBunt: lowerNarrative.includes("bunt") || mapping.code === "SAC",
       location: mapping.isBip ? glogFindPosition(lowerNarrative) : null,
       side: block.side, // 'home' | 'visitor' | null — batter's side
       pitcher: activePitcher, // pitcher facing this batter (fielding side's pitcher)

@@ -37,6 +37,9 @@ const SIT_BASES = [
   [3, "1st & 2nd"], [5, "1st & 3rd"], [6, "2nd & 3rd"], [7, "Bases loaded"],
 ];
 
+// Base states where a runner has an open base to steal: 1st, 2nd, 1st & 2nd, 1st & 3rd.
+const SIT_CAN_STEAL = new Set([1, 2, 3, 5]);
+
 function sitRunExpectancy(games, team) {
   const cell = {};
   let used = 0;
@@ -68,7 +71,7 @@ function sitRunExpectancyHtml(re) {
     const shade = thin ? 0 : Math.min(1, avg / maxRuns);
     const flags = [];
     if (mask && c.bunt) flags.push(`<span class="sit-flag bunt">Bunt ${sitPct(c.bunt, c.n)}%</span>`);
-    if ((mask & 3) && c.steal) flags.push(`<span class="sit-flag steal">Steal ${sitPct(c.steal, c.n)}%</span>`);
+    if (SIT_CAN_STEAL.has(mask) && c.steal) flags.push(`<span class="sit-flag steal">Steal ${sitPct(c.steal, c.n)}%</span>`);
     return `<td class="sit-re-cell${thin ? " sit-thin" : ""}" style="background:rgba(179,53,44,${(shade * 0.55).toFixed(2)});${shade > 0.6 ? "color:#fff;" : ""}">
       <div class="sit-re-v">${avg.toFixed(2)}</div><div class="sit-re-n">${c.n} PA · scored ${sitPct(c.scored, c.n)}%</div>${flags.join("")}</td>`;
   }).join("")}</tr>`;
@@ -80,7 +83,7 @@ function sitRunExpectancyHtml(re) {
   const top = (f, min) => solid.filter(([k, c]) => f(k, c) >= min).sort((a, b) => f(b[0], b[1]) - f(a[0], a[1]))[0];
   const bunt = top((k, c) => (+k.split("-")[0] ? c.bunt / c.n : 0), 0.15);
   if (bunt) notes.push(`<b>Bunt alert:</b> they bunted in ${sitPct(bunt[1].bunt, bunt[1].n)}% of trips with ${label(bunt[0])}.`);
-  const steal = top((k, c) => ((+k.split("-")[0] & 3) ? c.steal / c.n : 0), 0.15);
+  const steal = top((k, c) => (SIT_CAN_STEAL.has(+k.split("-")[0]) ? c.steal / c.n : 0), 0.15);
   if (steal) notes.push(`<b>Run alert:</b> they tried a steal in ${sitPct(steal[1].steal, steal[1].n)}% of at-bats with ${label(steal[0])}.`);
   const best = top((k, c) => c.runs / c.n, 0);
   if (best) notes.push(`<b>Most dangerous:</b> ${label(best[0])} — ${(best[1].runs / best[1].n).toFixed(2)} runs on average from there.`);
