@@ -518,3 +518,6 @@ body.gd-focus .shared-notice{display:none !important;}
 .hc-pickers{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;}
 .hc-pickers label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:700;flex:1 1 220px;min-width:0;}
 .hc-pickers select{min-height:40px;font-size:.95rem;max-width:100%;}
+.sit-pickers{gap:10px;flex-wrap:wrap;align-items:flex-end;}
+.sit-pickers label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:700;flex:1 1 220px;min-width:0;}
+.sit-pickers select{max-width:100%;}

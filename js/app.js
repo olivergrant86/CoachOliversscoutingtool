@@ -1112,6 +1112,8 @@ function renderGcReports() {
     el("gcPitchingReportHolder").innerHTML = "";
     gcGdSource = null; gcGdRefresh(); pmRefresh();
     gcPnPage = null; el("gcNotesHolder").innerHTML = `<p class="hint">Import at least one game, then pick a team to see its notes.</p>`;
+    el("gcSituationsHolder").innerHTML = `<p class="hint">No games imported yet for this opponent.</p>`;
+    sitRenderCompare();
     lastGcTotalsArray = [];
     return;
   }
@@ -1291,6 +1293,9 @@ function renderGcReports() {
     renderTrendsContent();
   }
 
+  sitRenderSituations(el("gcSituationsHolder"), opp, selectedTeam);
+  sitRenderCompare();
+
   teamFilter.onchange = renderGcReports;
 }
 
@@ -1401,6 +1406,11 @@ printPanel("btnPrintOffense", "gcOffenseHolder", "Offensive Scout Report", () =>
 printPanel("btnPrintPitching", "gcPitchingReportHolder", "Pitching Scout Report", () => !lastGcTotalsArray.length);
 printPanel("btnPrintTendencies", "gcTendenciesHolder", "Team Tendencies", () => !lastGcTotalsArray.length);
 printPanel("btnPrintTrends", "gcTrendsHolder", "Performance Trends", () => !lastGcTotalsArray.length);
+printPanel("btnPrintSituations", "gcSituationsHolder", "Game Situations", () => !lastGcTotalsArray.length);
+el("btnPrintCompare").addEventListener("click", () => {
+  if (!el("gcCompareHolder").textContent.trim()) return;
+  openPrintWindow("Team Comparison", "", el("gcCompareHolder").innerHTML);
+});
 
 el("btnPrintGcReport").addEventListener("click", () => window.print());
 
@@ -1419,6 +1429,7 @@ el("btnPrintPacket").addEventListener("click", () => {
     { title: "Pitching Scout Report", html: el("gcPitchingReportHolder").innerHTML },
     { title: "Team Tendencies", html: el("gcTendenciesHolder").innerHTML },
     { title: "Performance Trends", html: el("gcTrendsHolder").innerHTML },
+    { title: "Game Situations", html: el("gcSituationsHolder").innerHTML },
   ];
 
   openPrintPacket(opp ? opp.name : "Duncan Demon Diamond Analytics", teamLabel, sections);

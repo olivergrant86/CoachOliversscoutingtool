@@ -200,6 +200,65 @@ function glogFindActivePitcher(fullText) {
   return last;
 }
 
+/* ---------- who's on base ----------
+ * Rebuilt play by play from the text, since the log never states the base state outright:
+ * the batter's own result puts them on a base, and every runner clause moves someone
+ * ("advances to 3rd", "steals 2nd", "scores", "out at 2nd", "remains at 3rd"). Pinch runners
+ * ("X in for Y") take Y's base. When a runner we haven't placed is moved, they're assumed to
+ * come from the base behind. Good for situational splits, not an official record.
+ */
+const GLOG_BASE_NUM = { "1st": 1, "2nd": 2, "3rd": 3, home: 4 };
+const GLOG_BATTER_BASE = { "1B": 1, "2B": 2, "3B": 3, HR: 4, BB: 1, HBP: 1, E: 1, FC: 1 };
+const GLOG_RUN_ADV_RE = new RegExp(`^(${GLOG_NAME})\\s(?:advances to|steals|to)\\s(1st|2nd|3rd|home)\\b`);
+const GLOG_RUN_SCORES_RE = new RegExp(`^(${GLOG_NAME})\\sscores\\b`);
+const GLOG_RUN_OUT_RE = new RegExp(`^(${GLOG_NAME})\\s(?:caught stealing|out at|out advancing|picked off|thrown out|doubled off|is out|out on)\\b`);
+const GLOG_RUN_STAYS_RE = new RegExp(`^(${GLOG_NAME})\\sremains at\\s(1st|2nd|3rd)\\b`);
+const GLOG_RUN_SUB_RE = new RegExp(`^(?:Courtesy runner\\s|Pinch runner\\s)?(${GLOG_NAME})\\s(?:in for|runs for|pinch runs for)\\s(?:runner\\s)?(${GLOG_NAME})$`);
+
+function glogBasesMask(onBase) {
+  let m = 0;
+  Object.values(onBase).forEach(b => { if (b >= 1 && b <= 3) m |= 1 << (b - 1); });
+  return m;
+}
+
+// Moves the runners for one play block. onBase = { name: 1|2|3 }, changed in place.
+function glogMoveRunners(onBase, block, batterName, code) {
+  const clean = c => c.trim().replace(/\.$/, "").replace(/^Lineup changed:\s*/i, "");
+  const narrativeLine = batterName ? block.lines.slice().reverse().find(l => l.startsWith(batterName + " ")) : null;
+  const clauses = [];
+  block.lines.forEach(line => {
+    if (line === narrativeLine) return;
+    line.split(",").forEach(c => clauses.push(clean(c)));
+  });
+  // The batter's own result first, then the runner clauses that follow it on the same line.
+  const narr = narrativeLine ? narrativeLine.split(",").map(clean) : [];
+  const moveTo = (name, base) => {
+    if (!(name in onBase)) {
+      // Not placed yet (we missed how they got on): take them off the base behind this one.
+      const behind = Object.keys(onBase).find(n => onBase[n] === base - 1 && n !== batterName);
+      if (behind) delete onBase[behind];
+    }
+    if (base >= 4) delete onBase[name]; else onBase[name] = base;
+  };
+  const apply = c => {
+    let m;
+    if ((m = c.match(GLOG_RUN_SUB_RE)) && !/pitcher|batter|for catcher/.test(c)) {
+      const old = glogCleanName(m[2]);
+      if (old in onBase) { onBase[glogCleanName(m[1])] = onBase[old]; delete onBase[old]; }
+    } else if ((m = c.match(GLOG_RUN_SCORES_RE))) delete onBase[glogCleanName(m[1])];
+    else if ((m = c.match(GLOG_RUN_OUT_RE))) delete onBase[glogCleanName(m[1])];
+    else if ((m = c.match(GLOG_RUN_STAYS_RE))) onBase[glogCleanName(m[1])] = GLOG_BASE_NUM[m[2]];
+    else if ((m = c.match(GLOG_RUN_ADV_RE))) moveTo(glogCleanName(m[1]), GLOG_BASE_NUM[m[2]]);
+  };
+  clauses.forEach(apply);              // steals, wild pitches, subs during the at-bat
+  if (batterName && code) {
+    const reached = block.header === "Dropped 3rd Strike" ? /reaches|safe/.test(narr[0] || "") : false;
+    const base = GLOG_BATTER_BASE[code] || (reached ? 1 : 0);
+    if (base) moveTo(batterName, base);
+  }
+  narr.slice(1).forEach(apply);
+}
+
 // disambiguation: optional { "K Garrett": [{ slot: 3, name: "Kyle Garrett" }, { slot: 7, name: "Kevin Garrett" }] }
 // lineupSize: how many spots the batting order cycles through before repeating (9 is standard).
 // Both are for resolving two same-name players on one team by tracking whose turn it
@@ -249,7 +308,7 @@ function parseGameLogText(text, disambiguation, lineupSize) {
     const inningMatch = line.match(GLOG_INNING_HEADER_RE);
     if (GLOG_HEADERS.has(line)) {
       if (cur) blocks.push(cur);
-      cur = { header: line, lines: [], side: currentSide, inningKey: `${currentSide}-${currentInningNum}` };
+      cur = { header: line, lines: [], side: currentSide, inningKey: `${currentSide}-${currentInningNum}`, inning: currentInningNum };
     } else if (inningMatch) {
       if (cur) blocks.push(cur);
       cur = null;
@@ -285,10 +344,18 @@ function parseGameLogText(text, disambiguation, lineupSize) {
   const currentPitcher = { home: null, visitor: null };
   let runningOuts = 0;
   let prevInningKey = null;
+  let onBase = {};   // runner name -> base (1-3) in the current half-inning
 
-  blocks.forEach(block => {
-    if (block.inningKey !== prevInningKey) { runningOuts = 0; prevInningKey = block.inningKey; }
+  blocks.forEach((block, seq) => {
+    if (block.inningKey !== prevInningKey) { runningOuts = 0; prevInningKey = block.inningKey; onBase = {}; }
     const outsBeforePlay = runningOuts; // snapshot BEFORE this block's own outs (if any) are applied
+    const basesBefore = glogBasesMask(onBase); // bit 1 = runner on 1st, 2 = 2nd, 4 = 3rd
+    {
+      const mp = glogHeaderToCode(block.header);
+      const nl = block.lines.slice().reverse().find(l => GLOG_NARRATIVE_START_RE.test(l));
+      const bm = nl ? nl.match(new RegExp(`^(${GLOG_NAME})\\s`)) : null;
+      glogMoveRunners(onBase, block, bm ? bm[1] : null, mp ? mp.code : null);
+    }
     // Joined with " | " rather than a plain space so cross-line word fusion can't
     // happen — e.g. a block's "1 Out" line immediately followed by another line
     // starting with a capitalized name (like a pitcher) would otherwise let the
@@ -337,7 +404,7 @@ function parseGameLogText(text, disambiguation, lineupSize) {
     GLOG_ERROR_RE.lastIndex = 0;
 
     GLOG_SCORES_RE.lastIndex = 0;
-    while ((m = GLOG_SCORES_RE.exec(fullText))) scores.push({ name: m[1], side: block.side, pitcher: activePitcher, pitcherSide: fieldingSide, earned: !hasErrorInBlock });
+    while ((m = GLOG_SCORES_RE.exec(fullText))) scores.push({ name: m[1], side: block.side, pitcher: activePitcher, pitcherSide: fieldingSide, earned: !hasErrorInBlock, inning: block.inning, seq });
 
     // RBI credit: runs that scored within this same play, EXCLUDING wild pitch / passed ball —
     // those aren't credited as RBIs to the batter under standard scoring rules. This is a
@@ -401,6 +468,10 @@ function parseGameLogText(text, disambiguation, lineupSize) {
       isGIDP: !!mapping.isGIDP,
       rbi: rbiCountForBlock,
       outsBeforePlay, // 0/1/2 — how many outs there were in the half-inning when this PA started
+      inning: block.inning, // inning number (both halves share it; `side` says which half)
+      seq,                  // play order within the game, so runs after this play can be counted
+      basesBefore,          // runners on when the at-bat started: 1 = 1st, 2 = 2nd, 4 = 3rd (summed)
+      stealTry: stealAttemptsWithCount.length, // steal attempts during this at-bat
       isBunt: lowerNarrative.includes("bunt"),
       location: mapping.isBip ? glogFindPosition(lowerNarrative) : null,
       side: block.side, // 'home' | 'visitor' | null — batter's side
