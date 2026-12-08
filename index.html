@@ -135,6 +135,23 @@
       <button id="btnRerunGames" class="btn small" title="Re-parses every game below using the current version of this tool — picks up any new stats or fixes added since you first imported. Only works for games imported after this button was added; older games need to be re-pasted once.">↻ Re-run All Games</button>
       <span id="gcRerunMsg" class="msg"></span>
     </div>
+    <div class="row gc-games-filter">
+      <label>Team
+        <select id="gcGamesTeam"><option value="">All teams</option></select>
+      </label>
+      <label>Sort by
+        <select id="gcGamesSort">
+          <option value="date-desc">Game date (newest first)</option>
+          <option value="date-asc">Game date (oldest first)</option>
+          <option value="opp">Opponent A–Z</option>
+          <option value="home">Home team A–Z</option>
+          <option value="visitor">Visitor team A–Z</option>
+          <option value="imported">Date imported (newest first)</option>
+          <option value="pa">Plate appearances (most first)</option>
+        </select>
+      </label>
+      <span id="gcGamesCount" class="hint" style="align-self:center;"></span>
+    </div>
     <div class="scroll-table">
       <table class="data-table" id="gcGamesTable">
         <thead><tr><th>#</th><th>Game Date</th><th>Date imported</th><th>Home Team</th><th>Visitor Team</th><th>Plate appearances</th><th></th></tr></thead>

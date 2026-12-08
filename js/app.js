@@ -492,16 +492,37 @@ function renderGcGamesTable() {
   const games = opp.gameLogs || [];
   const canEdit = oppCanEdit(opp);
 
-  // Sort by game date (most recent first) so games show up in chronological order
-  // regardless of the order they were imported in. Games with no detected/entered
-  // date (older imports, or a date the parser couldn't find) fall to the bottom,
-  // sorted among themselves by when they were imported.
-  const sorted = [...games].sort((a, b) => {
+  // Team filter: every team that appears as home or visitor, with its game count.
+  const teamSel = el("gcGamesTeam"), sortSel = el("gcGamesSort");
+  const teamCounts = {};
+  games.forEach(g => new Set([g.homeTeamName, g.visitorTeamName].filter(Boolean)).forEach(t => { teamCounts[t] = (teamCounts[t] || 0) + 1; }));
+  const teamNames = Object.keys(teamCounts).sort((a, b) => a.localeCompare(b));
+  const pickedTeam = teamNames.includes(teamSel.value) ? teamSel.value : "";
+  teamSel.innerHTML = `<option value="">All teams (${games.length} games)</option>` +
+    teamNames.map(t => `<option value="${gcGamesEsc(t)}"${t === pickedTeam ? " selected" : ""}>${gcGamesEsc(t)} (${teamCounts[t]})</option>`).join("");
+  const shown = pickedTeam ? games.filter(g => g.homeTeamName === pickedTeam || g.visitorTeamName === pickedTeam) : games;
+  el("gcGamesCount").textContent = pickedTeam ? `Showing ${shown.length} of ${games.length} games` : "";
+
+  // Newest game date first by default. Games with no date fall to the bottom, by when they were imported.
+  const byDate = (a, b) => {
     if (a.gameDate && b.gameDate) return b.gameDate.localeCompare(a.gameDate);
     if (a.gameDate && !b.gameDate) return -1;
     if (!a.gameDate && b.gameDate) return 1;
     return new Date(b.processedAt) - new Date(a.processedAt);
-  });
+  };
+  const name = s => String(s || "").toLowerCase();
+  // With a team picked, "opponent" is whoever they played; otherwise the visitor.
+  const oppOf = g => pickedTeam ? (g.homeTeamName === pickedTeam ? g.visitorTeamName : g.homeTeamName) : g.visitorTeamName;
+  const sorters = {
+    "date-desc": byDate,
+    "date-asc": (a, b) => (a.gameDate && b.gameDate ? a.gameDate.localeCompare(b.gameDate) : byDate(a, b)),
+    opp: (a, b) => name(oppOf(a)).localeCompare(name(oppOf(b))) || byDate(a, b),
+    home: (a, b) => name(a.homeTeamName).localeCompare(name(b.homeTeamName)) || byDate(a, b),
+    visitor: (a, b) => name(a.visitorTeamName).localeCompare(name(b.visitorTeamName)) || byDate(a, b),
+    imported: (a, b) => new Date(b.processedAt) - new Date(a.processedAt),
+    pa: (a, b) => (b.events || []).length - (a.events || []).length || byDate(a, b),
+  };
+  const sorted = [...shown].sort(sorters[sortSel.value] || byDate);
 
   sorted.forEach((g, i) => {
     const tr = document.createElement("tr");
@@ -536,6 +557,12 @@ function renderGcGamesTable() {
     });
   });
 }
+
+function gcGamesEsc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+el("gcGamesTeam").addEventListener("change", renderGcGamesTable);
+el("gcGamesSort").addEventListener("change", renderGcGamesTable);
 
 let lastGcTotalsArray = [];
 let gcCardViewMode = "standard"; // "standard" | "dev" — Player Card view toggle

@@ -521,3 +521,6 @@ body.gd-focus .shared-notice{display:none !important;}
 .sit-pickers{gap:10px;flex-wrap:wrap;align-items:flex-end;}
 .sit-pickers label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:700;flex:1 1 220px;min-width:0;}
 .sit-pickers select{max-width:100%;}
+.gc-games-filter{gap:10px;flex-wrap:wrap;align-items:flex-end;margin:8px 0 0;}
+.gc-games-filter label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:700;flex:0 1 260px;min-width:0;}
+.gc-games-filter select{max-width:100%;}
