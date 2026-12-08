@@ -1,4 +1,5 @@
-/* hitter-cards.js — one-page season report cards for OUR hitters, built from the QAB tab's charted games.
+/* hitter-cards.js — one-page season report cards for OUR hitters, built from either the games
+ * imported from GameChanger (pick the team) or the QAB tab's charted games.
  *
  * Each card shows the hitter's season QAB%, contact % and chase %, next to the team's numbers, a
  * game-by-game trend for all three, how the quality at-bats came, a short "doing well / work on",
@@ -8,11 +9,76 @@
  *   Contact %  swings that touched the ball (fouls + balls in play) / all swings
  *   Chase %    swings at pitches out of the zone / pitches out of the zone (balls taken + chases).
  *              Only games charted since chases could be marked on the at-bat review count.
+ *              GameChanger logs don't say where a pitch was, so a GameChanger card takes chase %
+ *              from the same hitter's QAB-charted games, or shows strikeout % when there are none.
+ *
+ * GameChanger plate appearances are turned into QAB-tab at-bats and scored with the QAB tab's
+ * rules. "Hard hit" there = a line drive, line out, "hard" ground ball or an extra-base hit.
  *
  * Every global here starts with hc so it can't collide with the other script files.
  */
 
-let hcUi = { year: "", name: "" };   // the season shown and the open card ("" = the list)
+let hcUi = { year: "", name: "", source: "", teamKey: "" };   // season, open card ("" = the list), "gc" | "qab", GameChanger team
+
+/* ---------- GameChanger imports -> QAB-tab at-bats ---------- */
+
+const HC_GC_PITCH = { ball: "B", strike_looking: "CS", strike_swinging: "SS", foul: "F", in_play: "IP" };
+
+function hcGcAb(e, i) {
+  const pitches = (e.pitches || []).filter(p => HC_GC_PITCH[p.type]).map(p => {
+    const m = /^(\d)-(\d)$/.exec(p.countBefore || "");
+    return { c: HC_GC_PITCH[p.type], b: m ? +m[1] : 0, s: m ? +m[2] : 0 };
+  });
+  const raw = String(e.raw || "").toLowerCase();
+  let end = "IP";
+  if (e.code === "K") end = pitches.length && pitches[pitches.length - 1].c === "CS" ? "KL" : "K";
+  else if (e.code === "BB") end = "BB";
+  else if (e.code === "HBP") end = "HBP";
+  const inPlay = end === "IP";
+  const hard = inPlay && (e.isXbh || e.code === "LO" || /line drive|\bhard\b/.test(raw));
+  // The play text lists what each runner did ("…, L Chambless scores."). Imported games don't
+  // store RBIs, so a run counts as driven in when it scored on the play and not on an error.
+  const clauses = raw.split(/,\s*/).slice(1);
+  const drove = (e.rbi || 0) > 0 || (e.code !== "E" && !e.isGIDP &&
+    clauses.some(c => /\bscores\b/.test(c) && !/error|wild pitch|passed ball/.test(c)));
+  // "Moved a runner": a plain out that still sent someone ahead.
+  const moved = ["FB", "GB", "PU", "LO", "SF", "SAC"].includes(e.code) && !e.isGIDP &&
+    clauses.some(c => /advances to|\bscores\b/.test(c) && !/error/.test(c));
+  return {
+    id: "gc" + i, spot: 0, name: e.batter, inning: 1, pitches, end,
+    contact: inPlay ? (hard ? "HH" : "WK") : null,
+    result: inPlay ? (e.isHit ? "H" : e.code === "E" || e.code === "FC" ? "E" : "O") : null,
+    help: { mr: moved, rbi: drove, sac: e.code === "SAC" || e.code === "SF" },
+    override: null,
+  };
+}
+
+// Every imported game the team batted in, as QAB-tab games: [{ id, date, opponent, abs, chaseOn: false }].
+function hcGcGames(teamKey) {
+  if (!teamKey || typeof state === "undefined" || !state || !state.opponents) return [];
+  const cut = teamKey.indexOf("::");
+  const opp = cut > 0 ? state.opponents[teamKey.slice(0, cut)] : null;
+  const team = teamKey.slice(cut + 2);
+  if (!opp) return [];
+  return (opp.gameLogs || []).map(g => {
+    const evs = (g.events || []).filter(e => e.team === team && e.batter);
+    if (!evs.length) return null;
+    const other = g.homeTeamName === team ? g.visitorTeamName : g.visitorTeamName === team ? g.homeTeamName
+      : ((g.events || []).find(e => e.team && e.team !== team && e.team !== "Unknown") || {}).team;
+    return {
+      id: g.id, date: g.gameDate || (g.processedAt ? String(g.processedAt).slice(0, 10) : ""),
+      opponent: typeof glogSchoolName === "function" && other ? glogSchoolName(other).replace(/\s*\([^)]*\)\s*$/, "") : (other || ""),
+      chaseOn: false, abs: evs.map(hcGcAb),
+    };
+  }).filter(Boolean);
+}
+
+// Teams from the imports, most likely ours (a name with "Duncan") first, then most games.
+function hcGcTeams() {
+  if (typeof qabTeamOptions !== "function") return [];
+  return qabTeamOptions().slice().sort((a, b) =>
+    (/duncan/i.test(b.team) - /duncan/i.test(a.team)) || b.games - a.games || a.label.localeCompare(b.label));
+}
 
 function hcBlank() {
   return { abs: 0, quality: 0, swings: 0, contact: 0, whiffs: 0, bip: 0, hard: 0, k: 0, bb: 0, pitches: 0, chases: 0, ooz: 0, twoK: 0 };
@@ -104,8 +170,13 @@ function hcTrendSvg(games, pick, teamPct) {
 
 /* ---------- doing well / work on ---------- */
 
-function hcNotes(h, team) {
+function hcNotes(h, team, chaseSeason) {
   const r = hcRates(h.total), tr = hcRates(team);
+  if (chaseSeason) {
+    const c = chaseSeason.hitters[h.key];
+    r.chase = c ? hcRates(c.total).chase : null;
+    h = Object.assign({}, h, { total: Object.assign({}, h.total, { ooz: c ? c.total.ooz : 0 }) });
+  }
   const good = [], work = [];
   if (r.qab != null && h.total.abs >= 5) {
     if (r.qab >= 50 || (tr.qab != null && r.qab >= tr.qab + 10)) good.push(`Quality at-bats in ${r.qab}% of trips (team ${tr.qab}%).`);
@@ -137,10 +208,36 @@ function hcTile(label, v, teamV, sub, lowerIsBetter) {
     <div class="hc-tile-s">Team ${teamV == null ? "—" : teamV + "%"}${sub ? ` · ${sub}` : ""}</div></div>`;
 }
 
+// The third number: chase % when we have it (QAB charts), otherwise strikeout %.
+function hcThird(h, season) {
+  const src = season.chase ? season.chase.hitters[h.key] : h;
+  if (src && src.total.ooz) {
+    const team = season.chase ? season.chase.team : season.team;
+    const games = src.games.filter(g => g.game.chaseOn);
+    return {
+      chase: true, label: "CHASE", v: qabPct(src.total.chases, src.total.ooz), team: qabPct(team.chases, team.ooz),
+      sub: `${src.total.chases} of ${src.total.ooz} out of zone`, games, pick: t => [t.chases, t.ooz],
+      head: `CHASE % BY GAME${season.chase ? " · QAB CHARTS" : ""}`,
+      // On a GameChanger card the table's games have no chase data, so it lists strikeouts.
+      col: season.chase ? "K" : "Chase",
+      cell: g => (season.chase ? String(g.t.k) : g.game.chaseOn && g.t.ooz ? qabPct(g.t.chases, g.t.ooz) + "%" : "—"),
+    };
+  }
+  if (!season.chase) {
+    // QAB charts without chases marked yet: keep the chase tile and say how to fill it.
+    return { chase: true, empty: true, label: "CHASE", v: null, team: null, sub: "not charted yet", games: [], col: "Chase", cell: () => "—", head: "CHASE % BY GAME" };
+  }
+  return {
+    chase: false, label: "STRIKEOUTS", v: qabPct(h.total.k, h.total.abs), team: qabPct(season.team.k, season.team.abs),
+    sub: `${h.total.k} in ${h.total.abs} at-bats`, games: h.games, pick: t => [t.k, t.abs],
+    head: "STRIKEOUT % BY GAME", col: "K", cell: g => String(g.t.k),
+  };
+}
+
 function hcCardHtml(h, season, year) {
   const r = hcRates(h.total), tr = hcRates(season.team);
-  const notes = hcNotes(h, season.team);
-  const chaseGames = h.games.filter(g => g.game.chaseOn);
+  const notes = hcNotes(h, season.team, season.chase);
+  const third = hcThird(h, season);
   const counts = qabReasonCounts(h.games.flatMap(g => g.abs));
   const bars = [["Hard hit", counts.HH], ["Walk / HBP", counts.WALK], ["Moved runner / RBI / Sac", counts.HELP], ["Battled, 2 strikes", counts["2K"]], ["6+ pitches", counts["6P"]]];
   const maxBar = Math.max(1, ...bars.map(b => b[1]));
@@ -150,14 +247,14 @@ function hcCardHtml(h, season, year) {
     return `<tr><td>${qabEsc(hcShortDate(g.game.date))}</td><td class="hc-opp">${qabEsc(g.game.opponent || "—")}</td>
       <td class="hc-dots">${g.abs.map(ab => qabCircle(ab, true)).join("")}</td>
       <td>${g.t.quality}/${g.t.abs}</td><td>${gr.contact == null ? "—" : gr.contact + "%"}</td>
-      <td>${g.game.chaseOn && gr.chase != null ? gr.chase + "%" : "—"}</td></tr>`;
+      <td>${third.cell(g)}</td></tr>`;
   }).join("");
 
   return `
   <div class="hc">
     <div class="hc-head">
       <div>
-        <div class="hc-kicker">DUNCAN DEMONS · HITTER REPORT CARD · ${qabEsc(year)}</div>
+        <div class="hc-kicker">DUNCAN DEMONS · HITTER REPORT CARD · ${qabEsc(year)}${season.chase ? " · GAMECHANGER" : ""}</div>
         <div class="hc-name">${qabEsc(h.name)}</div>
       </div>
       <div class="hc-head-r">${h.games.length} game${h.games.length === 1 ? "" : "s"} · ${h.total.abs} at-bat${h.total.abs === 1 ? "" : "s"}<br>${h.total.pitches} pitches seen${r.ppa ? ` (${r.ppa} per at-bat)` : ""}</div>
@@ -165,12 +262,12 @@ function hcCardHtml(h, season, year) {
     <div class="hc-tiles">
       ${hcTile("QUALITY AT-BATS", r.qab, tr.qab, `${h.total.quality} of ${h.total.abs}`)}
       ${hcTile("CONTACT", r.contact, tr.contact, `${h.total.contact} of ${h.total.swings} swings`)}
-      ${hcTile("CHASE", r.chase, tr.chase, h.total.ooz ? `${h.total.chases} of ${h.total.ooz} out of zone` : "not charted yet", true)}
+      ${hcTile(third.label, third.v, third.team, third.sub, true)}
     </div>
     <div class="hc-trends">
       <div class="hc-trend"><div class="hc-sec-h">QAB % BY GAME</div>${hcTrendSvg(h.games, t => [t.quality, t.abs], tr.qab)}</div>
       <div class="hc-trend"><div class="hc-sec-h">CONTACT % BY GAME</div>${hcTrendSvg(h.games, t => [t.contact, t.swings], tr.contact)}</div>
-      <div class="hc-trend"><div class="hc-sec-h">CHASE % BY GAME <span class="hc-lower">lower is better</span></div>${chaseGames.length ? hcTrendSvg(chaseGames, t => [t.chases, t.ooz], tr.chase) : `<div class="hc-empty">Mark swings out of the zone on the at-bat review and this fills in.</div>`}</div>
+      <div class="hc-trend"><div class="hc-sec-h">${third.head} <span class="hc-lower">lower is better</span></div>${third.games.length ? hcTrendSvg(third.games, third.pick, third.team) : `<div class="hc-empty">Mark swings out of the zone on the QAB tab's at-bat review and this fills in.</div>`}</div>
     </div>
     <div class="hc-key"><span><i class="hc-k-dot"></i> that game</span><span><i class="hc-k-line"></i> season so far</span><span><i class="hc-k-team"></i> team season</span></div>
     <div class="hc-mid">
@@ -187,7 +284,7 @@ function hcCardHtml(h, season, year) {
       </div>
     </div>
     <table class="hc-table">
-      <thead><tr><th>Date</th><th>Opponent</th><th>At-bats (filled = quality)</th><th>QAB</th><th>Contact</th><th>Chase</th></tr></thead>
+      <thead><tr><th>Date</th><th>Opponent</th><th>At-bats (filled = quality)</th><th>QAB</th><th>Contact</th><th>${third.col}</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <div class="hc-note"><div class="hc-sec-h">COACH'S NOTE</div><div class="hc-lines"><span></span><span></span><span></span></div></div>
@@ -263,14 +360,35 @@ ${HC_CSS}
 
 /* ---------- screens inside the QAB tab ---------- */
 
+// The games for the chosen source, plus (for GameChanger) the QAB charts used for chase %.
+function hcSource(qabGames) {
+  const teams = hcGcTeams();
+  if (!hcUi.source) hcUi.source = (qabPrefs().hcSource) || (teams.length ? "gc" : "qab");
+  if (hcUi.source === "gc") {
+    if (!teams.some(t => t.key === hcUi.teamKey)) {
+      const saved = qabPrefs().hcTeamKey;
+      hcUi.teamKey = teams.some(t => t.key === saved) ? saved : (teams[0] ? teams[0].key : "");
+    }
+    return { teams, games: hcGcGames(hcUi.teamKey), chaseGames: qabGames };
+  }
+  return { teams, games: qabGames, chaseGames: null };
+}
+
+function hcBuild(qabGames) {
+  const src = hcSource(qabGames);
+  const years = hcYears(src.games);
+  if (!years.includes(hcUi.year)) hcUi.year = years[0] || "";
+  const season = hcSeason(src.games, hcUi.year);
+  if (src.chaseGames) season.chase = hcSeason(src.chaseGames, hcUi.year);
+  return { src, years, season };
+}
+
 function hcYears(games) {
   return Array.from(new Set(games.filter(g => (g.abs || []).length).map(hcYear))).sort().reverse();
 }
 
 function hcRender(holder, actions, games) {
-  const years = hcYears(games);
-  if (!years.includes(hcUi.year)) hcUi.year = years[0] || "";
-  const season = hcSeason(games, hcUi.year);
+  const { src, years, season } = hcBuild(games);
   const list = Object.values(season.hitters).sort((a, b) => b.total.abs - a.total.abs || a.name.localeCompare(b.name));
   const h = hcUi.name ? season.hitters[hcUi.name] : null;
 
@@ -282,9 +400,28 @@ function hcRender(holder, actions, games) {
 
   actions.innerHTML = `<button class="gd-btn small" data-qab="hc-close">◀ Back</button>${list.length ? `<button class="gd-btn small primary" data-qab="hc-print-all">Print all</button>` : ""}`;
   const tr = hcRates(season.team);
+  const gc = hcUi.source === "gc";
+  const thirdCol = gc && !Object.values(season.chase.hitters).some(x => x.total.ooz) ? "K %" : "Chase";
+  const thirdOf = t => {
+    if (thirdCol === "K %") return qabPct(t.k, t.abs);
+    return hcRates(t).chase;
+  };
+  const sourcePick = `
+      <div class="hc-pickers">
+        <label>Source
+          <select id="hcSource">
+            <option value="gc"${gc ? " selected" : ""}>GameChanger imports</option>
+            <option value="qab"${gc ? "" : " selected"}>QAB tab charts</option>
+          </select>
+        </label>
+        ${gc ? `<label>Team
+          <select id="hcTeam">${src.teams.length ? src.teams.map(t => `<option value="${qabEsc(t.key)}"${t.key === hcUi.teamKey ? " selected" : ""}>${qabEsc(t.label)}</option>`).join("") : `<option value="">No imported games yet</option>`}</select>
+        </label>` : ""}
+      </div>`;
   const yearPick = years.length > 1 ? `<label class="hc-year">Season <select id="hcYear">${years.map(y => `<option${y === hcUi.year ? " selected" : ""}>${qabEsc(y)}</option>`).join("")}</select></label>` : "";
   const rows = list.map(x => {
     const r = hcRates(x.total);
+    if (gc) r.chase = thirdOf(thirdCol === "K %" ? x.total : (season.chase.hitters[x.key] || { total: hcBlank() }).total);
     return `<tr data-qab="hc-open" data-key="${qabEsc(x.key)}" class="hc-row">
       <td><strong>${qabEsc(x.name)}</strong></td><td>${x.total.abs}</td>
       <td>${r.qab == null ? "—" : r.qab + "%"}</td><td>${r.contact == null ? "—" : r.contact + "%"}</td><td>${r.chase == null ? "—" : r.chase + "%"}</td>
@@ -293,17 +430,20 @@ function hcRender(holder, actions, games) {
   holder.innerHTML = `
     <div class="qab-setup">
       <h2 style="margin:4px 0 2px;">Hitter report cards</h2>
-      <p class="hint" style="margin:0 0 8px;">A one-page season card for each hitter, from the games you chart on this tab: QAB %, contact %
-        (swings that touched the ball) and chase % (swings at pitches out of the zone), each by game. Open one to print it and hand it to the player.</p>
+      <p class="hint" style="margin:0 0 8px;">A one-page season card for each hitter: QAB %, contact % (swings that touched the ball)
+        and chase % (swings at pitches out of the zone), each by game. Open one to print it and hand it to the player.</p>
+      ${sourcePick}
       ${yearPick}
       ${list.length ? `
       <div class="scroll-table"><table class="data-table hc-list">
-        <thead><tr><th>Hitter</th><th>AB</th><th>QAB</th><th>Contact</th><th>Chase</th><th></th></tr></thead>
+        <thead><tr><th>Hitter</th><th>AB</th><th>QAB</th><th>Contact</th><th>${gc ? thirdCol : "Chase"}</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td><strong>Team</strong></td><td>${season.team.abs}</td><td>${tr.qab == null ? "—" : tr.qab + "%"}</td><td>${tr.contact == null ? "—" : tr.contact + "%"}</td><td>${tr.chase == null ? "—" : tr.chase + "%"}</td><td></td></tr></tfoot>
+        <tfoot><tr><td><strong>Team</strong></td><td>${season.team.abs}</td><td>${tr.qab == null ? "—" : tr.qab + "%"}</td><td>${tr.contact == null ? "—" : tr.contact + "%"}</td><td>${(v => v == null ? "—" : v + "%")(gc ? thirdOf(thirdCol === "K %" ? season.team : season.chase.team) : tr.chase)}</td><td></td></tr></tfoot>
       </table></div>
-      <p class="hint">Chase % needs the swings out of the zone marked on the at-bat review (the new "Any swings out of the zone?" row).</p>`
-      : `<p class="hint">No charted at-bats yet. Chart a game on this tab and every hitter gets a card.</p>`}
+      <p class="hint">${gc
+        ? `Scored with the QAB tab's rules. Hard hit = line drives, "hard" grounders and extra-base hits. GameChanger doesn't record where a pitch was, so chase % comes from the games you chart on the QAB tab (marking swings out of the zone); until then cards show strikeout %.`
+        : `Chase % needs the swings out of the zone marked on the at-bat review (the "Any swings out of the zone?" row).`}</p>`
+      : `<p class="hint">${gc ? "No at-bats for this team in your imported games." : "No charted at-bats yet. Chart a game on this tab and every hitter gets a card."}</p>`}
     </div>`;
 }
 
@@ -315,9 +455,11 @@ function hcAction(action, ds, games) {
     case "hc-list": hcUi.name = ""; window.scrollTo(0, 0); return true;
     case "hc-open": hcUi.name = ds.key || ""; window.scrollTo(0, 0); return true;
     case "hc-year": hcUi.year = ds.year || ""; hcUi.name = ""; return true;
+    case "hc-source": hcUi.source = ds.v === "qab" ? "qab" : "gc"; hcUi.year = ""; hcUi.name = ""; qabSetPrefs({ hcSource: hcUi.source }); return true;
+    case "hc-team": hcUi.teamKey = ds.v || ""; hcUi.year = ""; hcUi.name = ""; qabSetPrefs({ hcTeamKey: hcUi.teamKey }); return true;
     case "hc-print":
     case "hc-print-all": {
-      const season = hcSeason(games, hcUi.year);
+      const { season } = hcBuild(games);
       const list = action === "hc-print" ? [season.hitters[ds.key]].filter(Boolean)
         : Object.values(season.hitters).sort((a, b) => a.name.localeCompare(b.name));
       if (!list.length) return true;

@@ -1122,6 +1122,8 @@ function qabOpen() {
   holder.addEventListener("change", e => {
     if (e.target.id === "qabTeam") qabPickTeam();
     if (e.target.id === "hcYear") qabAction("hc-year", { year: e.target.value });
+    if (e.target.id === "hcSource") qabAction("hc-source", { v: e.target.value });
+    if (e.target.id === "hcTeam") qabAction("hc-team", { v: e.target.value });
   });
   holder.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabRefreshChips(); });
   holder.addEventListener("focusin", e => { if (e.target.dataset && e.target.dataset.qabLineup !== undefined) qabLastSlot = parseInt(e.target.dataset.qabLineup, 10); });
