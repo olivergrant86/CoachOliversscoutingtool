@@ -1141,6 +1141,8 @@ function renderGcReports() {
     gcPnPage = null; el("gcNotesHolder").innerHTML = `<p class="hint">Import at least one game, then pick a team to see its notes.</p>`;
     el("gcSituationsHolder").innerHTML = `<p class="hint">No games imported yet for this opponent.</p>`;
     sitRenderCompare();
+  if (typeof spRender === "function") spRender();
+    if (typeof spRender === "function") spRender();
     lastGcTotalsArray = [];
     return;
   }

@@ -453,6 +453,45 @@ function sitCompareHtml(a, b) {
 
 /* ===================== head-to-head scorecard ===================== */
 
+// Batting line for a list of plate appearances (theirs as hitters, or everyone a pitcher faced).
+function sitBatLine(ev) {
+  const pa = ev.length;
+  const bb = ev.filter(e => e.code === "BB").length, hbp = ev.filter(e => e.code === "HBP").length;
+  const sf = ev.filter(e => e.code === "SF").length, sac = ev.filter(e => e.code === "SAC").length;
+  const ab = ev.filter(e => !["BB", "HBP", "SF", "SAC", "CI"].includes(e.code)).length;
+  const h = ev.filter(e => e.isHit).length, k = ev.filter(e => e.code === "K").length;
+  const tb = ev.reduce((a, e) => a + ({ "1B": 1, "2B": 2, "3B": 3, HR: 4 }[e.code] || 0), 0);
+  const hr = ev.filter(e => e.code === "HR").length;
+  const bip = ev.filter(e => e.isBip && e.code !== "SAC").length;
+  const ld = ev.filter(e => e.isBip && (e.code === "LO" || /line drive|\blines\b/i.test(e.raw || ""))).length;
+  let pitches = 0, swings = 0, whiffs = 0, strikes = 0, fp = 0, fpStrike = 0, fpSwing = 0, twoK = 0;
+  ev.forEach(e => {
+    const ps = e.pitches || [];
+    pitches += ps.length;
+    ps.forEach((p, i) => {
+      if (p.swing) { swings++; if (p.type === "strike_swinging") whiffs++; }
+      if (p.type !== "ball") strikes++;
+      if (i === 0) { fp++; if (p.type !== "ball") fpStrike++; if (p.swing) fpSwing++; }
+    });
+    let after = 0, saw = false;
+    ps.forEach(p => { if (saw) after++; if (/-2$/.test(p.countBefore || "")) saw = true; });
+    if (saw && after >= 3) twoK++;
+  });
+  const obpDen = ab + bb + hbp + sf;
+  return {
+    pa, ab, h, k, bb, hbp, hr, tb,
+    avg: ab ? h / ab : null, obp: obpDen ? (h + bb + hbp) / obpDen : null, slg: ab ? tb / ab : null,
+    kPct: pa ? k / pa * 100 : null, bbPct: pa ? (bb + hbp) / pa * 100 : null,
+    xbhPct: pa ? ev.filter(e => e.isXbh).length / pa * 100 : null,
+    babip: (ab - k - hr + sf) > 0 ? (h - hr) / (ab - k - hr + sf) : null,
+    ldPct: bip ? ld / bip * 100 : null,
+    contact: swings ? (swings - whiffs) / swings * 100 : null, whiff: swings ? whiffs / swings * 100 : null,
+    ppa: pa ? pitches / pa : null, strikePct: pitches ? strikes / pitches * 100 : null,
+    fpsPct: fp ? fpStrike / fp * 100 : null, fpSwing: fp ? fpSwing / fp * 100 : null,
+    battle: pa ? twoK / pa * 100 : null, sac, pitches,
+  };
+}
+
 // Every stat we can work out from the imports, for one team. Hitting = their at-bats; pitching =
 // at-bats against their pitchers; defense = errors made in the field; scoring = runs both ways.
 function sitH2HStats(key) {
@@ -468,44 +507,7 @@ function sitH2HStats(key) {
   const outs = logs.flatMap(g => (g.outsLog || []).filter(o => o.team === team)).reduce((a, o) => a + (o.outs || 0), 0);
   const G = logs.length;
 
-  const line = ev => {
-    const pa = ev.length;
-    const bb = ev.filter(e => e.code === "BB").length, hbp = ev.filter(e => e.code === "HBP").length;
-    const sf = ev.filter(e => e.code === "SF").length, sac = ev.filter(e => e.code === "SAC").length;
-    const ab = ev.filter(e => !["BB", "HBP", "SF", "SAC", "CI"].includes(e.code)).length;
-    const h = ev.filter(e => e.isHit).length, k = ev.filter(e => e.code === "K").length;
-    const tb = ev.reduce((a, e) => a + ({ "1B": 1, "2B": 2, "3B": 3, HR: 4 }[e.code] || 0), 0);
-    const hr = ev.filter(e => e.code === "HR").length;
-    const bip = ev.filter(e => e.isBip && e.code !== "SAC").length;
-    const ld = ev.filter(e => e.isBip && (e.code === "LO" || /line drive|\blines\b/i.test(e.raw || ""))).length;
-    let pitches = 0, swings = 0, whiffs = 0, strikes = 0, fp = 0, fpStrike = 0, fpSwing = 0, twoK = 0;
-    ev.forEach(e => {
-      const ps = e.pitches || [];
-      pitches += ps.length;
-      ps.forEach((p, i) => {
-        if (p.swing) { swings++; if (p.type === "strike_swinging") whiffs++; }
-        if (p.type !== "ball") strikes++;
-        if (i === 0) { fp++; if (p.type !== "ball") fpStrike++; if (p.swing) fpSwing++; }
-      });
-      let after = 0, saw = false;
-      ps.forEach(p => { if (saw) after++; if (/-2$/.test(p.countBefore || "")) saw = true; });
-      if (saw && after >= 3) twoK++;
-    });
-    const obpDen = ab + bb + hbp + sf;
-    return {
-      pa, ab, h, k, bb, hbp, hr, tb,
-      avg: ab ? h / ab : null, obp: obpDen ? (h + bb + hbp) / obpDen : null, slg: ab ? tb / ab : null,
-      kPct: pa ? k / pa * 100 : null, bbPct: pa ? (bb + hbp) / pa * 100 : null,
-      xbhPct: pa ? ev.filter(e => e.isXbh).length / pa * 100 : null,
-      babip: (ab - k - hr + sf) > 0 ? (h - hr) / (ab - k - hr + sf) : null,
-      ldPct: bip ? ld / bip * 100 : null,
-      contact: swings ? (swings - whiffs) / swings * 100 : null, whiff: swings ? whiffs / swings * 100 : null,
-      ppa: pa ? pitches / pa : null, strikePct: pitches ? strikes / pitches * 100 : null,
-      fpsPct: fp ? fpStrike / fp * 100 : null, fpSwing: fp ? fpSwing / fp * 100 : null,
-      battle: pa ? twoK / pa * 100 : null, sac, pitches,
-    };
-  };
-  const B = line(bat), P = line(pit);
+  const B = sitBatLine(bat), P = sitBatLine(pit);
   if (B.obp != null && B.slg != null) B.ops = B.obp + B.slg;
   if (P.obp != null && P.slg != null) P.ops = P.obp + P.slg;
 

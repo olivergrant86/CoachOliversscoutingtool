@@ -178,6 +178,7 @@
       <button class="gctab-btn" data-gctab="trends">Performance Trends</button>
       <button class="gctab-btn" data-gctab="situations">Game Situations</button>
       <button class="gctab-btn" data-gctab="compare">Compare Teams</button>
+      <button class="gctab-btn" data-gctab="seriesprep">Series Prep</button>
       <button class="gctab-btn" data-gctab="notes">Notes</button>
     </div>
 
@@ -260,6 +261,16 @@
       </div>
       <p class="hint" style="margin:4px 0 10px;">Pick any two teams from any of your scouting records — e.g. us against this week's opponent.</p>
       <div id="gcCompareHolder"></div>
+    </div>
+
+    <div id="gctab-seriesprep" class="rtab-panel">
+      <div class="row sit-pickers">
+        <label>Opponent <select id="spOpp"></select></label>
+        <label>Our pitchers from <select id="spOurs"></select></label>
+        <button id="btnPrintSeriesPrep" class="btn small">Print to PDF</button>
+      </div>
+      <p class="hint" style="margin:4px 0 10px;">A one-page plan for a whole opponent: their most dangerous hitters, their weak spots, steal risk, and which of our pitchers matches up best.</p>
+      <div id="gcSeriesPrepHolder"></div>
     </div>
 
     <div id="gctab-trends" class="rtab-panel">
@@ -387,6 +398,7 @@
 <script src="js/app.js"></script>
 <script src="js/admin.js"></script>
 <script src="js/situations.js"></script>
+<script src="js/seriesprep.js"></script>
 <script src="js/qab.js"></script>
 <script src="js/hitter-cards.js"></script>
 <script src="js/auth.js"></script>
