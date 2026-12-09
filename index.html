@@ -173,9 +173,23 @@
       </label>
       <span id="gcGamesCount" class="hint" style="align-self:center;"></span>
     </div>
+    <div class="row gc-bulk" id="gcBulkBar" hidden>
+      <strong id="gcBulkCount">0 selected</strong>
+      <label>Move to
+        <select id="gcBulkMoveTo"></select>
+      </label>
+      <button id="btnGcBulkMove" class="btn small">Move</button>
+      <label>Change year to
+        <input id="gcBulkYear" type="number" min="2000" max="2100" step="1" inputmode="numeric" style="width:6em;" />
+      </label>
+      <button id="btnGcBulkYear" class="btn small">Change year</button>
+      <button id="btnGcBulkDelete" class="btn small danger">Delete</button>
+      <button id="btnGcBulkClear" class="btn small">Clear</button>
+    </div>
+    <span id="gcBulkMsg" class="msg"></span>
     <div class="scroll-table">
       <table class="data-table" id="gcGamesTable">
-        <thead><tr><th>#</th><th>Game Date</th><th>Date imported</th><th>Home Team</th><th>Visitor Team</th><th>Plate appearances</th><th></th></tr></thead>
+        <thead><tr><th class="gc-sel"><input type="checkbox" id="gcSelAll" title="Select every game shown" aria-label="Select every game shown" /></th><th>#</th><th>Game Date</th><th>Date imported</th><th>Home Team</th><th>Visitor Team</th><th>Plate appearances</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

@@ -562,3 +562,10 @@ html[data-screen="night"] img, html[data-screen="night"] video{filter:invert(1) 
 @media print{
   html[data-screen]{filter:none !important;}
 }
+
+/* Game list: select several games, then move / re-year / delete them */
+.gc-bulk{gap:10px;flex-wrap:wrap;align-items:flex-end;margin:10px 0 0;padding:8px 10px;border:1px solid #c9d3dc;border-radius:8px;background:#f3f7fa;}
+.gc-bulk strong{align-self:center;}
+#gcGamesTable th.gc-sel, #gcGamesTable td.gc-sel{width:34px;text-align:center;}
+#gcGamesTable td.gc-sel input, #gcGamesTable th.gc-sel input{width:20px;height:20px;cursor:pointer;}
+#gcGamesTable tr.gc-picked td{background:#fff6d6;}

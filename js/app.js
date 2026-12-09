@@ -618,15 +618,30 @@ function renderGcGamesTable() {
   };
   const sorted = [...shown].sort(sorters[sortSel.value] || byDate);
 
+  // Forget picks for games that aren't in this list any more (other team, deleted, moved).
+  const ids = new Set(games.map(g => g.id));
+  [...gcGamesSel].forEach(id => { if (!ids.has(id)) gcGamesSel.delete(id); });
+
   sorted.forEach((g, i) => {
     const tr = document.createElement("tr");
     const d = new Date(g.processedAt);
-    tr.innerHTML = `<td>${i + 1}</td>` +
+    if (gcGamesSel.has(g.id)) tr.className = "gc-picked";
+    tr.innerHTML = (canEdit ? `<td class="gc-sel"><input type="checkbox" data-pick-game="${g.id}"${gcGamesSel.has(g.id) ? " checked" : ""} aria-label="Select this game" /></td>` : `<td class="gc-sel"></td>`) +
+      `<td>${i + 1}</td>` +
       `<td><input type="date" data-edit-game-date="${g.id}" value="${g.gameDate || ""}"${canEdit ? "" : " disabled"} style="font-size:.85rem;padding:2px 4px;" /></td>` +
       `<td>${d.toLocaleString()}</td><td>${g.homeTeamName || "—"}</td><td>${g.visitorTeamName || "—"}</td><td>${g.events.length}</td>` +
       (canEdit ? `<td><button class="btn small danger" data-delete-game="${g.id}">Delete</button></td>` : `<td></td>`);
     tbody.appendChild(tr);
   });
+
+  tbody.querySelectorAll("[data-pick-game]").forEach(box => {
+    box.addEventListener("change", () => {
+      if (box.checked) gcGamesSel.add(box.dataset.pickGame); else gcGamesSel.delete(box.dataset.pickGame);
+      box.closest("tr").classList.toggle("gc-picked", box.checked);
+      gcBulkUpdate(opp, sorted, canEdit);
+    });
+  });
+  gcBulkUpdate(opp, sorted, canEdit);
 
   tbody.querySelectorAll("[data-edit-game-date]").forEach(input => {
     input.addEventListener("change", () => {
@@ -651,6 +666,100 @@ function renderGcGamesTable() {
     });
   });
 }
+
+/* ---------- several games at once: move to another team/season, change year, delete ---------- */
+const gcGamesSel = new Set(); // ids of the ticked games (current team only)
+let gcGamesShown = [];        // the games in the table right now, in order
+
+function gcBulkUpdate(opp, shown, canEdit) {
+  gcGamesShown = shown;
+  const n = gcGamesSel.size;
+  el("gcBulkBar").hidden = !canEdit || n === 0;
+  el("gcBulkCount").textContent = `${n} game${n === 1 ? "" : "s"} selected`;
+  const all = el("gcSelAll");
+  all.disabled = !canEdit || !shown.length;
+  const picked = shown.filter(g => gcGamesSel.has(g.id)).length;
+  all.checked = shown.length > 0 && picked === shown.length;
+  all.indeterminate = picked > 0 && picked < shown.length;
+
+  // Where they can go: every other team you're allowed to change. Newest-looking names first.
+  const sel = el("gcBulkMoveTo"), keep = sel.value;
+  const targets = Object.values(state.opponents)
+    .filter(o => o.id !== (opp && opp.id) && oppCanEdit(o))
+    .sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+  sel.innerHTML = `<option value="">— pick a team / season —</option>` +
+    targets.map(o => `<option value="${o.id}"${o.id === keep ? " selected" : ""}>${gcGamesEsc(o.name)} (${(o.gameLogs || []).length} games)</option>`).join("");
+}
+
+function gcBulkPicked(opp) {
+  return (opp.gameLogs || []).filter(g => gcGamesSel.has(g.id));
+}
+
+function gcBulkDone(msg) {
+  gcGamesSel.clear();
+  persist();
+  renderGcGamesTable();
+  renderGcReports();
+  if (typeof rbRender === "function" && el("tab-recordbook").classList.contains("active")) rbRender();
+  el("gcBulkMsg").textContent = msg;
+}
+
+el("gcSelAll").addEventListener("change", e => {
+  gcGamesShown.forEach(g => { if (e.target.checked) gcGamesSel.add(g.id); else gcGamesSel.delete(g.id); });
+  renderGcGamesTable();
+});
+
+el("btnGcBulkClear").addEventListener("click", () => { gcGamesSel.clear(); el("gcBulkMsg").textContent = ""; renderGcGamesTable(); });
+
+el("btnGcBulkMove").addEventListener("click", () => {
+  const opp = currentOpponent();
+  if (!opp || !oppCanEdit(opp)) return;
+  const games = gcBulkPicked(opp);
+  if (!games.length) return;
+  const target = state.opponents[el("gcBulkMoveTo").value];
+  if (!target) { alert("Pick the team / season to move them to first."); return; }
+  if (!oppCanEdit(target)) { alert(oppViewOnlyMsg(target)); return; }
+  const n = games.length, word = n === 1 ? "game" : "games";
+  if (!confirm(`Move ${n} ${word} from "${opp.name}" to "${target.name}"?\n\nThey'll come out of "${opp.name}" and count toward "${target.name}" instead.`)) return;
+  const moving = new Set(games.map(g => g.id));
+  if (!target.gameLogs) target.gameLogs = [];
+  const have = new Set(target.gameLogs.map(g => g.id));
+  games.forEach(g => { if (!have.has(g.id)) target.gameLogs.push(g); });
+  opp.gameLogs = opp.gameLogs.filter(g => !moving.has(g.id));
+  // Same player spelled two ways across the two lists — combine, using the target's own "keep separate" names.
+  glogMergeSimilarNames(target.gameLogs, target.keepSeparateNames || []);
+  gcBulkDone(`Moved ${n} ${word} to "${target.name}". Switch to that team in the picker to see them.`);
+});
+
+el("btnGcBulkYear").addEventListener("click", () => {
+  const opp = currentOpponent();
+  if (!opp || !oppCanEdit(opp)) return;
+  const games = gcBulkPicked(opp);
+  if (!games.length) return;
+  const year = parseInt(el("gcBulkYear").value, 10);
+  if (!(year >= 2000 && year <= 2100)) { alert("Type the year, like 2025."); return; }
+  const dated = games.filter(g => g.gameDate);
+  const undated = games.length - dated.length;
+  if (!dated.length) { alert("None of the selected games has a date yet. Set the date in the Game Date column first."); return; }
+  if (!confirm(`Change the year to ${year} on ${dated.length} game date${dated.length === 1 ? "" : "s"}? The month and day stay the same.`)) return;
+  dated.forEach(g => {
+    let [, m, d] = g.gameDate.split("-");
+    if (m === "02" && d === "29" && !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0))) d = "28";
+    g.gameDate = `${year}-${m}-${d}`;
+  });
+  gcBulkDone(`Changed ${dated.length} game date${dated.length === 1 ? "" : "s"} to ${year}.` + (undated ? ` ${undated} had no date and were left alone.` : ""));
+});
+
+el("btnGcBulkDelete").addEventListener("click", () => {
+  const opp = currentOpponent();
+  if (!opp || !oppCanEdit(opp)) return;
+  const games = gcBulkPicked(opp);
+  if (!games.length) return;
+  if (!confirm(`Delete ${games.length} game${games.length === 1 ? "" : "s"} from "${opp.name}"? This can't be undone.`)) return;
+  const gone = new Set(games.map(g => g.id));
+  opp.gameLogs = opp.gameLogs.filter(g => !gone.has(g.id));
+  gcBulkDone(`Deleted ${games.length} game${games.length === 1 ? "" : "s"}.`);
+});
 
 function gcGamesEsc(v) {
   return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
