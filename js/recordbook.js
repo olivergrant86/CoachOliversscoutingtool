@@ -172,6 +172,7 @@ function rbLeader(st, cat) {
 //     by a letter; an initial ("C Barham") joins a full name only if exactly one fits.
 // Every combine is listed on the page, and a coach can mark any pair "not the same player".
 const RB_CAREER_SPAN = 3;
+const RB_CAREER_MIN_SEASONS = 2; // to lead a career category, a player needs this many seasons (batting for hitting, pitching for pitching)
 const RB_NICKS = [
   ["matt", "matthew"], ["mike", "michael", "mikey"], ["will", "william", "bill", "billy", "liam"], ["bob", "robert", "rob", "robbie", "bobby"],
   ["jake", "jacob"], ["alex", "alexander"], ["chris", "christopher"], ["tony", "anthony"], ["josh", "joshua"],
@@ -317,11 +318,11 @@ function rbCareer(stats, picked) {
   return { hitters, pitchers, merges, unsure, minPA, minOuts, players: people.length };
 }
 
-// Players who count for a career category (rate stats need minPA / minOuts).
+// Players who can lead a career category: RB_CAREER_MIN_SEASONS seasons, and rate stats need minPA / minOuts.
 function rbCareerPool(car, cat) {
   const [key, , kind, , rate] = cat;
   const list = kind === "bat" ? car.hitters : car.pitchers;
-  return list.filter(p => p[key] != null && isFinite(p[key]) && (!rate || (kind === "bat" ? p.PA >= car.minPA : p.outs >= car.minOuts)));
+  return list.filter(p => p.nSeasons >= RB_CAREER_MIN_SEASONS && p[key] != null && isFinite(p[key]) && (!rate || (kind === "bat" ? p.PA >= car.minPA : p.outs >= car.minOuts)));
 }
 function rbCareerLeader(car, cat) {
   const pool = rbCareerPool(car, cat);
@@ -385,7 +386,7 @@ function rbCareerHtml(car, picked) {
   const unsure = car.unsure.length ? `<p class="rb-sub" style="margin-top:8px;">Left on their own because more than one player fits: ${car.unsure.map(u => `${rbEsc(u.name)} (${rbEsc(u.season)}) — ${u.options.map(rbEsc).join(" or ")}`).join("; ")}.</p>` : "";
 
   return `<div class="rb-section"><h3>Career leaders</h3>
-      <p class="rb-sub">Each player's seasons added together (${rbEsc(picked.map(s => s.label).join(", "))}). Career AVG, OPS, ERA and other rates need ${car.minPA} PA / ${Math.round(car.minOuts / 3)} innings — a full qualifying season's worth.</p>
+      <p class="rb-sub">Each player's seasons added together (${rbEsc(picked.map(s => s.label).join(", "))}). To lead a category a player needs at least ${RB_CAREER_MIN_SEASONS} seasons (seasons batting for hitting, seasons pitching for pitching). Career AVG, OPS, ERA and other rates need ${car.minPA} PA / ${Math.round(car.minOuts / 3)} innings — a full qualifying season's worth.</p>
       <div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Career</th><th>Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div></div>
     <div class="rb-section"><h3>Career stats</h3>
       <div class="rb-top-row rb-noprint">
@@ -565,7 +566,7 @@ function rbSnapshot(stats, picked) {
   });
   const colDefs = cols => cols.map(c => ({ key: c[0], label: c[1], name: RB_CAT[c[0]] ? RB_CAT[c[0]][1] : c[1], fmt: c[2], hi: RB_CAT[c[0]] ? RB_CAT[c[0]][3] : true, rate: RB_RATE_KEYS.has(c[0]) }));
   const career = {
-    minPA: car.minPA, minIP: Math.round(car.minOuts / 3),
+    minPA: car.minPA, minIP: Math.round(car.minOuts / 3), minSeasons: RB_CAREER_MIN_SEASONS,
     leaders: careerLeaders,
     hitCols: colDefs(RB_CAREER_HIT_COLS), pitCols: colDefs(RB_CAREER_PIT_COLS),
     hitters: pick(car.hitters, RB_CAREER_HIT_COLS, p => p.PA >= car.minPA),

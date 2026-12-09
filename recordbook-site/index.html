@@ -174,7 +174,7 @@ function careerHtml(d, esc, C) {
     cols.map(x => `<td${x.key === col.key ? ` class="${C.big}"` : ""}>${careerFmt(x.fmt, r[x.key], r)}</td>`).join("") + `</tr>`).join("");
   return `
       <${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Career leaders</${C.h}>
-      <p class="hint">Each player’s seasons added together. Career averages and rates (AVG, OPS, ERA…) need ${c.minPA} plate appearances or ${c.minIP} innings.</p>
+      <p class="hint">Each player’s seasons added together. To lead a category a player needs at least ${c.minSeasons || 2} seasons. Career averages and rates (AVG, OPS, ERA…) need ${c.minPA} plate appearances or ${c.minIP} innings.</p>
       <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Career</th><th class="${C.left}">Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div>
       <${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Career stats</${C.h}>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Show
