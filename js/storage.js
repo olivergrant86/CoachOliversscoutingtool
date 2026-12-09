@@ -580,3 +580,19 @@ function newOpponent(name) {
     gameLogs: [],      // { id, processedAt, events, steals, scores, outsLog, wildPitches, homeTeamName, visitorTeamName }
   };
 }
+
+/* ---------- published Duncan Record Book (shown on the team website) ---------- */
+
+// Admins only (the database enforces it). Replaces what the team site shows.
+async function scoutPublishRecordBook(data) {
+  if (!scoutUser) throw new Error("Not signed in.");
+  if (scoutOffline) throw scoutOfflineError();
+  const { error } = await supabaseClient.from("public_record_book")
+    .upsert({ slug: "duncan", data, published_at: new Date().toISOString(), published_by: scoutUser.id }, { onConflict: "slug" });
+  if (error) throw error;
+}
+async function scoutRecordBookPublishedAt() {
+  const { data, error } = await supabaseClient.from("public_record_book").select("published_at").eq("slug", "duncan").maybeSingle();
+  if (error) throw error;
+  return data ? data.published_at : null;
+}

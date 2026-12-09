@@ -237,8 +237,9 @@ function rbTopHtml(stats, picked) {
       : `<p class="rb-sub">Nobody qualifies for this one in the seasons picked.</p>`}`;
 }
 
-function rbTeamHtml(stats, picked) {
-  const T = [
+// [label, shown text, number used to pick the best season, higher is better? (null = not compared)]
+function rbTeamRows() {
+  return [
     ["Record", s => s.w + s.l ? `${s.w}-${s.l}` : "—", s => s.w + s.l ? s.w / (s.w + s.l) : null, true],
     ["Games imported", s => s.games, null, null],
     ["Runs per game", s => rb1(s.rpg), s => s.rpg, true],
@@ -252,13 +253,85 @@ function rbTeamHtml(stats, picked) {
     ["Team WHIP", s => rb2(s.WHIP), s => s.WHIP, false],
     ["Strikeouts per 7", s => rb1(s.K7), s => s.K7, true],
   ];
-  const rows = T.map(([lab, show, num, hi]) => {
+}
+function rbTeamHtml(stats, picked) {
+  const rows = rbTeamRows().map(([lab, show, num, hi]) => {
     const vals = picked.map(p => num ? num(stats[p.id].team) : null);
     let best = null;
     if (hi != null && picked.length > 1) vals.forEach(v => { if (v != null && (best == null || (hi ? v > best : v < best))) best = v; });
     return `<tr><td class="rb-cat">${lab}</td>${picked.map((p, i) => `<td class="rb-num${best != null && vals[i] != null && rbSame(vals[i], best) ? " rb-team-best" : ""}">${show(stats[p.id].team)}</td>`).join("")}</tr>`;
   }).join("");
   return `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Team</th>${picked.map(s => `<th class="rb-num">${rbEsc(s.label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+/* ===================== publish to the team website ===================== */
+
+// Everything the team site's Record Book page shows (no scouting data). Each season's leaders and
+// top 10 come with the raw number too, so the team site can pick the best of whichever seasons a
+// player ticks there.
+function rbSnapshot(stats, picked) {
+  const cats = RB_CATS.map(c => ({ key: c[0], label: c[1], group: c[2] === "bat" ? "Hitting" : "Pitching", hi: c[3] }));
+  const leaders = {}, top = {};
+  RB_CATS.forEach(cat => {
+    leaders[cat[0]] = {};
+    top[cat[0]] = [];
+    picked.forEach(s => {
+      const ld = rbLeader(stats[s.id], cat);
+      if (ld) leaders[cat[0]][s.label] = {
+        names: ld.players.length > 3 ? [`${ld.players.length} tied`] : ld.players.map(p => p.name),
+        value: cat[5](ld.value, ld.players[0]), v: ld.value,
+      };
+      const pool = rbPool(stats[s.id], cat).filter(p => !cat[3] || p[cat[0]] > 0);
+      pool.sort((a, b) => cat[3] ? b[cat[0]] - a[cat[0]] : a[cat[0]] - b[cat[0]]);
+      pool.slice(0, 10).forEach(p => top[cat[0]].push({ name: p.name, season: s.label, value: cat[5](p[cat[0]], p), v: p[cat[0]] }));
+    });
+  });
+  const team = rbTeamRows().map(([label, show, num, hi]) => ({
+    label, hi,
+    cells: Object.fromEntries(picked.map(s => {
+      const t = stats[s.id].team, n = num ? num(t) : null;
+      return [s.label, { text: String(show(t)), n: n != null && isFinite(n) ? n : null }];
+    })),
+  }));
+  return {
+    version: 2,
+    title: "Duncan Demons Baseball — Record Book",
+    publishedAt: new Date().toISOString(),
+    seasons: picked.map(s => ({ label: s.label, year: s.year, games: s.games, qualPA: stats[s.id].qualPA, qualIP: Math.round(stats[s.id].qualOuts / 3) })),
+    cats, leaders, top, team,
+    rules: `Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game. ERA is over ${RB_INNINGS}-inning games. Numbers come from the GameChanger games imported for each season, so a season with fewer games imported has smaller totals.`,
+  };
+}
+
+let rbPublishMsg = "";
+let rbPublishedAt;   // undefined = not checked yet
+async function rbCheckPublished() {
+  if (typeof scoutRecordBookPublishedAt !== "function" || typeof scoutOffline === "undefined" || scoutOffline) return;
+  try { rbPublishedAt = await scoutRecordBookPublishedAt(); } catch (e) { rbPublishedAt = null; }
+  const m = document.getElementById("rbPublishStatus");
+  if (m && !rbPublishMsg) m.textContent = rbPublishedStatus();
+}
+function rbPublishedStatus() {
+  if (!rbPublishedAt) return rbPublishedAt === null ? "Not on the team site yet." : "";
+  return "On the team site since " + new Date(rbPublishedAt).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) + ".";
+}
+async function rbPublish() {
+  const seasons = rbSeasons().filter(s => rbPicked && rbPicked.has(s.id));
+  if (!seasons.length) { alert("Tick at least one season first."); return; }
+  if (!confirm(`Publish the Record Book for ${seasons.map(s => s.label).join(", ")} to the team website (duncanbaseball.vercel.app)?\n\nAnyone with the team's player link will be able to see these player names and stats. It replaces whatever was published before.`)) return;
+  const stats = {};
+  seasons.forEach(s => { stats[s.id] = rbSeasonStats(s); });
+  rbPublishMsg = "Publishing…"; rbRender();
+  try {
+    await scoutPublishRecordBook(rbSnapshot(stats, seasons));
+    rbPublishedAt = new Date().toISOString();
+    rbPublishMsg = "Published ✓ — players will see it on the team site now.";
+  } catch (err) {
+    rbPublishMsg = err && err.offline ? "You're offline — publish again when you have signal."
+      : "Couldn't publish: " + ((err && err.message) || err) + (/row-level|policy|permission/i.test(String(err && err.message)) ? " (only admin accounts can publish)" : "");
+  }
+  rbRender();
+  setTimeout(() => { rbPublishMsg = ""; const m = document.getElementById("rbPublishStatus"); if (m) m.textContent = rbPublishedStatus(); }, 10000);
 }
 
 function rbRender() {
@@ -281,7 +354,9 @@ function rbRender() {
         <button class="btn small" data-rb-all="1" type="button">All seasons</button>
         <button class="btn small" data-rb-all="0" type="button">Clear</button>
         <button class="btn small" id="btnRbPrint" type="button">Print to PDF</button>
+        ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<button class="btn small primary" id="btnRbPublish" type="button">Publish to team site</button>` : ""}
       </div></div>
+    ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<p class="rb-sub rb-noprint" style="text-align:right;margin:-6px 0 6px;"><span id="rbPublishStatus">${rbEsc(rbPublishMsg || rbPublishedStatus())}</span> Publishing sends the seasons ticked below to the Record Book page on duncanbaseball.vercel.app.</p>` : ""}
     <div class="rb-chips">${chips}</div>
     ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : `
     <div class="rb-section"><h3>Category leaders${picked.length > 1 ? " — season by season" : ""}</h3>
@@ -321,7 +396,8 @@ function rbPrint() {
     const b = e.target.closest("[data-rb-all]");
     if (b) { rbPicked = b.dataset.rbAll === "1" ? new Set(rbSeasons().map(s => s.id)) : new Set(); rbRender(); return; }
     if (e.target.closest("#btnRbPrint")) rbPrint();
+    if (e.target.closest("#btnRbPublish")) rbPublish();
   });
   const tab = document.querySelector('.tab-btn[data-tab="recordbook"]');
-  if (tab) tab.addEventListener("click", rbRender);
+  if (tab) tab.addEventListener("click", () => { rbRender(); if (rbPublishedAt === undefined) rbCheckPublished(); });
 })();
