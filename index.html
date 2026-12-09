@@ -83,6 +83,7 @@
   <button class="tab-btn" data-tab="gameday">Game Day</button>
   <button class="tab-btn" data-tab="pitcher">Pitcher Mode</button>
   <button class="tab-btn" data-tab="qab">QAB</button>
+  <button class="tab-btn" data-tab="recordbook">Record Book</button>
   <button class="tab-btn" data-tab="admin" id="adminTabBtn" style="display:none;">Admin</button>
 </nav>
 <div id="sharedTeamNotice" class="shared-notice" style="display:none;"></div>
@@ -349,6 +350,11 @@
     </div>
   </section>
 
+  <!-- DUNCAN RECORD BOOK: our own seasons, side by side (js/recordbook.js) -->
+  <section id="tab-recordbook" class="tab-panel">
+    <div id="recordBookHolder"></div>
+  </section>
+
   <!-- ADMIN TAB (only shown to admin accounts; the database enforces it too) -->
   <section id="tab-admin" class="tab-panel">
     <h2>Admin</h2>
@@ -410,6 +416,7 @@
 <script src="js/admin.js"></script>
 <script src="js/situations.js"></script>
 <script src="js/seriesprep.js"></script>
+<script src="js/recordbook.js"></script>
 <script src="js/qab.js"></script>
 <script src="js/hitter-cards.js"></script>
 <script src="js/screenmode.js"></script>

@@ -12,7 +12,7 @@ const SW_SHELL = [
   "./", "index.html", "css/style.css", "img/logo.png", "manifest.webmanifest",
   "js/supabase-client.js", "js/storage.js", "js/gamelog-parser.js", "js/reports.js", "js/offense.js",
   "js/gameday.js", "js/notes.js", "js/pitchermode.js", "js/cards.js", "js/app.js", "js/admin.js",
-  "js/situations.js", "js/seriesprep.js", "js/qab.js", "js/hitter-cards.js", "js/screenmode.js", "js/auth.js",
+  "js/situations.js", "js/seriesprep.js", "js/recordbook.js", "js/qab.js", "js/hitter-cards.js", "js/screenmode.js", "js/auth.js",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
 ];
 const SW_CDN = ["https://cdn.jsdelivr.net/"];

@@ -484,6 +484,7 @@ el("btnParseGcLog").addEventListener("click", () => {
   el("gcInput").value = "";
   renderGcGamesTable();
   renderGcReports();
+  if (typeof rbRender === "function" && el("tab-recordbook").classList.contains("active")) rbRender();
 });
 
 el("btnUndoLastGcGame").addEventListener("click", () => {
@@ -495,6 +496,7 @@ el("btnUndoLastGcGame").addEventListener("click", () => {
   persist();
   renderGcGamesTable();
   renderGcReports();
+  if (typeof rbRender === "function" && el("tab-recordbook").classList.contains("active")) rbRender();
 });
 
 el("btnRerunGames").addEventListener("click", () => {
@@ -1586,4 +1588,5 @@ function renderAll() {
   applyPermissionGates();
   renderGcGamesTable();
   renderGcReports();
+  if (typeof rbRender === "function" && el("tab-recordbook").classList.contains("active")) rbRender();
 }
