@@ -191,6 +191,26 @@ function careerWire(root, redraw) {
   if (m) m.onclick = () => { careerView.all = !careerView.all; redraw(); };
 }
 
+
+// Single-season records: the best season in each stat among the seasons picked (from the published top lists).
+function singleHtml(d, picked, esc, C) {
+  const same = (a, b) => Math.abs(a - b) < 1e-9;
+  let group = "";
+  const rows = d.cats.map(cat => {
+    const head = cat.group !== group ? (group = cat.group, `<tr class="${C.grp}"><td class="${C.cat}">${esc(cat.group)}</td><td colspan="3"></td></tr>`) : "";
+    const pool = (d.top[cat.key] || []).filter(r => picked.includes(r.season));
+    let best = null; pool.forEach(r => { if (best == null || (cat.hi ? r.v > best : r.v < best)) best = r.v; });
+    if (best == null) return head + `<tr><td class="${C.cat}">${esc(cat.label)}</td><td class="${C.left}" colspan="3">—</td></tr>`;
+    const top = pool.filter(r => same(r.v, best));
+    const who = top.length > 3 ? `${top.length} tied` : top.map(r => esc(r.name)).join(" / ");
+    const yrs = top.length > 3 ? "" : top.map(r => `<span class="${C.yr}">${esc(r.season)}</span>`).join(" ");
+    return head + `<tr><td class="${C.cat}">${esc(cat.label)}</td><td class="${C.left} ${C.n}">${who}</td><td class="${C.big}">${esc(top[0].value)}</td><td class="${C.left}">${yrs}</td></tr>`;
+  }).join("");
+  return `<${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Single-season records</${C.h}>
+      <p class="hint">The best single season in each stat${picked.length > 1 ? " across the seasons picked" : ""}.</p>
+      <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Record</th><th class="${C.left}">Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 function render(rb) {
   if (!rb || !rb.data || !(rb.data.seasons || []).length) {
     app.innerHTML = `<div class="msg">The record book hasn’t been published yet. Check back soon.</div>`;
@@ -252,6 +272,7 @@ function render(rb) {
       <h2>Season leaders</h2>
       <p class="hint">Who led the team in each category, season by season.${picked.length > 1 ? " ★ = best of the seasons shown." : ""}</p>
       <div class="scroll"><table class="lead" style="min-width:${170 + picked.length * 150}px"><thead><tr><th class="cat">Category</th>${picked.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+      ${singleHtml(d, picked, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", scroll: "scroll", tbl: "lead", yr: "yr-pill" })}
       <h2>Top 10 single seasons</h2>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Stat
         <select id="cat">${["Hitting", "Pitching"].map(g => `<optgroup label="${g}">${d.cats.filter(c => c.group === g).map(c => `<option value="${esc(c.key)}"${c.key === cat.key ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</optgroup>`).join("")}</select></label></div>

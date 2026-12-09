@@ -492,6 +492,24 @@ function rbTopHtml(stats, picked) {
       : `<p class="rb-sub">Nobody qualifies for this one in the seasons picked.</p>`}`;
 }
 
+// The best single season in each category, across the seasons picked.
+function rbSingleHtml(stats, picked) {
+  let group = "";
+  const rows = RB_CATS.map(cat => {
+    const g = cat[2] === "bat" ? "Hitting" : "Pitching";
+    const head = g !== group ? (group = g, `<tr class="rb-group"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
+    const pool = picked.flatMap(s => rbPool(stats[s.id], cat));
+    let best = null;
+    pool.forEach(p => { if (best == null || rbBetter(cat, p[cat[0]], best)) best = p[cat[0]]; });
+    if (best == null || (cat[3] && best <= 0)) return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td><span class="rb-none">—</span></td><td></td><td></td></tr>`;
+    const top = pool.filter(p => rbSame(p[cat[0]], best));
+    const who = top.length > 3 ? `${top.length} tied` : top.map(p => rbEsc(p.name)).join(" / ");
+    const yrs = top.length > 3 ? "" : top.map(p => `<span class="rb-yr">${rbEsc(p.season.label)}</span>`).join(" ");
+    return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td class="rb-name">${who}</td><td class="rb-num" style="font-weight:800;">${cat[5](best, top[0])}</td><td>${yrs}</td></tr>`;
+  }).join("");
+  return `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Record</th><th>Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 // [label, shown text, number used to pick the best season, higher is better? (null = not compared)]
 function rbTeamRows() {
   return [
@@ -642,6 +660,7 @@ function rbRender() {
     <div class="rb-section"><h3>Category leaders${picked.length > 1 ? " — season by season" : ""}</h3>
       <p class="rb-sub">${rbEsc(range)}.${picked.length > 1 ? " ★ marks the best season among the ones picked." : ""}</p>
       ${rbLeadersHtml(stats, picked)}</div>
+    <div class="rb-section"><h3>Single-season records</h3><p class="rb-sub">The best single season in each stat${picked.length > 1 ? ` across ${rbEsc(range)}` : ""}.</p>${rbSingleHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Top 10 single seasons</h3><p class="rb-sub">Every player-season from ${rbEsc(range)}, best first.</p>${rbTopHtml(stats, picked)}</div>
     ${rbCareerHtml(rbCareer(stats, picked), picked)}
     <div class="rb-section"><h3>Team seasons</h3>${rbTeamHtml(stats, picked)}</div>
