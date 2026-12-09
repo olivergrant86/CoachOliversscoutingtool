@@ -403,6 +403,44 @@ function gcMergeSimilar(opp) {
   });
 })();
 
+// ---------- One-tap copy from GameChanger ----------
+// The bookmark (built below) runs on a GameChanger page, copies that page's text, opens this app
+// and posts the text here. We only accept it from gc.com, and it only fills the paste box —
+// nothing is imported until the user presses Parse.
+function gcBookmarkletCode() {
+  const app = location.origin + "/";
+  return "javascript:(function(){var A=" + JSON.stringify(app) + ",t=document.body.innerText;" +
+    "try{navigator.clipboard.writeText(t)}catch(e){}" +
+    "var w=window.open(A,'diamondscout');if(!w){alert('Allow pop-ups for this site, then tap the bookmark again. The page text is copied - you can paste it into the app.');return}" +
+    "function h(e){if(e.origin!==new URL(A).origin||!e.data||e.data.type!=='diamond-ready')return;window.removeEventListener('message',h);w.postMessage({type:'gc-log',text:t},new URL(A).origin)}" +
+    "window.addEventListener('message',h);})();";
+}
+(function () {
+  const link = el("gcBookmarklet");
+  if (link) link.setAttribute("href", gcBookmarkletCode());
+  const copyBtn = el("btnCopyBookmarklet");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    const msg = el("gcBookmarkletMsg");
+    try { await navigator.clipboard.writeText(gcBookmarkletCode()); msg.textContent = " Copied."; }
+    catch (e) { msg.textContent = " Couldn't copy automatically — press and hold the code box instead."; }
+  });
+  window.addEventListener("message", ev => {
+    if (!/^https:\/\/([a-z0-9-]+\.)*gc\.com$/i.test(ev.origin)) return;
+    const d = ev.data;
+    if (!d || d.type !== "gc-log" || typeof d.text !== "string" || d.text.length < 50 || d.text.length > 3000000) return;
+    const box = el("gcInput");
+    if (!box) return;
+    box.value = d.text;
+    box.dispatchEvent(new Event("input", { bubbles: true })); // fills HOME / VISITOR
+    const tab = document.querySelector('.tab-btn[data-tab="gclog"]');
+    if (tab) tab.click();
+    const m = el("gcMsg");
+    if (m) m.textContent = "Game received from GameChanger — check the team names, then press Parse & Add to Season.";
+  });
+  // Tell the page that opened us (the bookmark) we're ready for the text.
+  try { if (window.opener) window.opener.postMessage({ type: "diamond-ready" }, "*"); } catch (e) { /* ignore */ }
+})();
+
 el("btnParseGcLog").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) { alert("Select or add an opponent first (top right)."); return; }

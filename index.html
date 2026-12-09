@@ -132,6 +132,18 @@
       </p>
       <textarea id="gcKeepSeparateInput" rows="2" placeholder="B Holland" style="font-family:monospace;font-size:.85rem;"></textarea>
     </details>
+    <details style="margin-top:6px;">
+      <summary style="cursor:pointer;font-weight:700;font-size:.85rem;">One-tap copy from GameChanger (set up once)</summary>
+      <div class="hint" style="margin:8px 0 6px;">
+        <p style="margin:0 0 6px;"><b>Computer:</b> drag this button up to your bookmarks bar (if the bar is hidden, press Ctrl+Shift+B):
+          <a id="gcBookmarklet" href="#" class="btn" style="display:inline-block;text-decoration:none;margin-left:6px;" onclick="return false;">Send to Diamond Analytics</a></p>
+        <p style="margin:0 0 6px;"><b>iPad / or if dragging doesn't work:</b> <button type="button" id="btnCopyBookmarklet" class="btn">Copy bookmark code</button>
+          then make a new bookmark (any page), edit it, name it "Send to Diamond Analytics", and paste the code as its address.</p>
+        <p style="margin:0;">Then, on a GameChanger play-by-play page, tap the bookmark. This tab opens with the game already in the box
+          (and the text is also copied to your clipboard as a backup). Check the team names, then press Parse &amp; Add to Season.</p>
+        <span id="gcBookmarkletMsg" class="msg"></span>
+      </div>
+    </details>
     <textarea id="gcInput" rows="8" placeholder="Paste a full game log here… (separate multiple games with a line containing just ===)"></textarea>
     <div class="row">
       <button id="btnParseGcLog" class="btn primary">Parse &amp; Add to Season</button>
