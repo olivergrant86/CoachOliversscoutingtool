@@ -407,6 +407,8 @@ function rbCareerHtml(car, picked) {
 const RB_CSS = `
 .rb-wrap{max-width:1100px;}
 .rb-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;border-bottom:3px solid var(--text);padding-bottom:8px;margin-bottom:14px;}
+.rb-brand{display:flex;align-items:center;gap:12px;}
+.rb-logo{width:56px;height:auto;}
 .rb-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;}
 .rb-title{font-size:28px;font-weight:800;line-height:1.1;}
 .rb-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 4px;}
@@ -626,7 +628,7 @@ function rbRender() {
   const chips = seasons.map(s => `<label class="rb-chip${rbPicked.has(s.id) ? " on" : ""}"><input type="checkbox" data-rb-season="${rbEsc(s.id)}"${rbPicked.has(s.id) ? " checked" : ""}> ${rbEsc(s.label)} <small>${s.games} g</small></label>`).join("");
   const range = picked.length ? (picked.length === 1 ? picked[0].label : `${picked.map(s => s.label).join(", ")}`) : "";
   holder.innerHTML = `<style>${RB_CSS}</style><div class="rb-wrap">
-    <div class="rb-head"><div><div class="rb-kicker">Duncan Demons Baseball</div><div class="rb-title">Record Book</div></div>
+    <div class="rb-head"><div class="rb-brand"><img class="rb-logo" src="${rbEsc(new URL("img/logo.png", location.href).href)}" alt=""><div><div class="rb-kicker">Duncan Demons Baseball</div><div class="rb-title">Record Book</div></div></div>
       <div class="rb-noprint" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn small" data-rb-all="1" type="button">All seasons</button>
         <button class="btn small" data-rb-all="0" type="button">Clear</button>

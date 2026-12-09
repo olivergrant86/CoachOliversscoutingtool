@@ -8,7 +8,16 @@
 <meta property="og:title" content="Duncan Baseball Record Book">
 <meta property="og:description" content="Season leaders, top single seasons and team records for Duncan Demons baseball.">
 <meta name="theme-color" content="#c8102e">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c8102e'/%3E%3Ctext x='32' y='45' font-family='Arial Black,Arial' font-weight='900' font-size='38' text-anchor='middle' fill='white'%3ED%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://duncanbaseballrecordbook.vercel.app/">
+<meta property="og:image" content="https://duncanbaseballrecordbook.vercel.app/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Duncan Demons Record Book">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://duncanbaseballrecordbook.vercel.app/img/share.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;700&display=swap" rel="stylesheet">
@@ -28,11 +37,17 @@
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--body)}
-.hero{background:var(--black);color:var(--onblack);border-bottom:6px solid var(--red)}
-.hero-in{max-width:1100px;margin:0 auto;padding:28px 16px 22px;display:flex;gap:16px;align-items:center}
-.logo{flex:none;width:64px;height:64px;border-radius:16px;background:var(--red);display:grid;place-items:center;font:800 42px/1 var(--cond);color:#fff}
-.hero h1{margin:0;font:800 clamp(30px,6vw,52px)/1 var(--cond);text-transform:uppercase;letter-spacing:.5px}
+.hero{background:#141414;color:#fff;border-bottom:6px solid var(--red);position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-60px;top:-40px;width:340px;height:340px;background:url(img/devil-classic.png) center/contain no-repeat;opacity:.07;filter:grayscale(1) brightness(3);pointer-events:none}
+.hero-in{position:relative;z-index:1;max-width:1100px;margin:0 auto;padding:24px 16px 22px;display:flex;gap:20px;align-items:center}
+.hero .mark{flex:none;width:108px;height:auto;filter:drop-shadow(0 4px 14px rgba(0,0,0,.5))}
+.hero .wm{display:block;width:min(340px,100%);height:auto;margin:0 0 8px}
+.hero h1{margin:0;font:800 clamp(30px,6vw,52px)/1 var(--cond);text-transform:uppercase;letter-spacing:1px}
 .hero p{margin:6px 0 0;color:#d4d4d8;font-size:16px}
+.foot{display:flex;gap:12px;align-items:center}
+.foot img{width:44px;height:auto;border-radius:10px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .foot img{background:#e4e4e7;padding:4px}}
+:root[data-theme="dark"] .foot img{background:#e4e4e7;padding:4px}
 main{max-width:1100px;margin:0 auto;padding:18px 16px 48px}
 .meta{color:var(--muted);font-size:15px;margin:0 0 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
@@ -80,7 +95,8 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
 footer{max-width:1100px;margin:0 auto;padding:0 16px 32px;color:var(--muted);font-size:13px}
 @media (max-width:600px){
   body{font-size:16px}
-  .hero-in{padding:20px 16px 16px}.logo{width:50px;height:50px;font-size:32px;border-radius:12px}
+  .hero-in{padding:18px 16px 16px;gap:14px}.hero .mark{width:72px}.hero .wm{width:min(220px,100%);margin-bottom:6px}
+  .hero::after{width:220px;height:220px;right:-50px;top:-20px}
   .lead{font-size:14px}.lead .cat{width:118px}.v{font-size:17px}
   .rec .val{font-size:28px}
   th,td{padding:8px 7px}
@@ -90,11 +106,12 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 32px;color:var(--muted);fon
 </head>
 <body>
 <header class="hero"><div class="hero-in">
-  <div class="logo" aria-hidden="true">D</div>
-  <div><h1>Duncan Baseball Record Book</h1><p>Duncan Demons · career and season leaders, best single seasons and team records</p></div>
+  <img class="mark" src="img/devil.png" alt="" width="300" height="284">
+  <div><img class="wm" src="img/wordmark.png" alt="Duncan Demons" width="480" height="180">
+    <h1>Baseball Record Book</h1><p>Career and season leaders, best single seasons and team records</p></div>
 </div></header>
 <main id="app"><p class="hint">Loading the record book…</p></main>
-<footer>Published by the Duncan Demons baseball coaches.</footer>
+<footer class="foot"><img src="img/devil-classic.png" alt="" width="160" height="200"><span>Published by the Duncan Demons baseball coaches.</span></footer>
 <script>
 // The coaches' scouting app publishes a finished record book to a public, read-only table.
 // This page only reads that copy (same one the team site uses).
