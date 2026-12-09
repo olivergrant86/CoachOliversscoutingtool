@@ -24,15 +24,17 @@ function oppViewOnlyMsg(opp) {
 }
 
 function persist() {
-  // One quiet retry for hiccups (not for "someone else saved first" conflicts) before warning.
+  // One quiet retry for hiccups (not for "someone else saved first" conflicts or no signal) before warning.
   saveState(state).catch(err => {
-    if (err && err.conflict) throw err;
+    if (err && (err.conflict || err.offline)) throw err;
     return new Promise(r => setTimeout(r, 1500)).then(() => saveState(state));
   }).then(() => {
     // A later save worked, so an earlier "couldn't save" banner no longer applies.
     const banner = document.getElementById("storageWarning");
     if (banner && !scoutLoadFailed) banner.style.display = "none";
+    offlineBarUpdate();
   }).catch(err => {
+    if (err && err.offline) { offlineBarUpdate(); return; } // kept on this device; syncs later
     console.warn("Couldn't save to your account:", err);
     const banner = document.getElementById("storageWarning");
     if (banner) {
@@ -44,6 +46,51 @@ function persist() {
   });
 }
 
+/* ---------- offline mode (see storage.js) ---------- */
+
+let offlineFlash = "";   // a one-time message, e.g. "Back online — synced"
+let offlineFlashTimer = null;
+function offlineBarUpdate(flash) {
+  const bar = el("offlineBar");
+  if (!bar) return;
+  if (flash) {
+    offlineFlash = flash;
+    clearTimeout(offlineFlashTimer);
+    offlineFlashTimer = setTimeout(() => { offlineFlash = ""; offlineBarUpdate(); }, 8000);
+  }
+  if (scoutOffline) {
+    bar.className = "offline-bar off";
+    bar.innerHTML = `<b>● Offline</b> — showing the copy saved on this iPad. Game Day works as normal; changes are kept here and sync when you're back online.`;
+    bar.style.display = "";
+  } else if (offlineFlash) {
+    bar.className = "offline-bar ok";
+    bar.textContent = offlineFlash;
+    bar.style.display = "";
+  } else {
+    bar.style.display = "none";
+  }
+  document.documentElement.classList.toggle("is-offline", !!scoutOffline);
+}
+scoutOnOfflineChange = () => offlineBarUpdate();
+
+// The signal came back: send what changed while offline, then whatever else was waiting.
+scoutOnReconnect = async () => {
+  offlineBarUpdate("Back online — syncing…");
+  try {
+    await saveState(state);
+    offlineBarUpdate(scoutOpenedOffline
+      ? "Back online — your changes are synced. Reload the page any time to pull in other coaches' latest updates."
+      : "Back online — your changes are synced ✓");
+  } catch (err) {
+    if (err && err.offline) { offlineBarUpdate(); return; }
+    const banner = el("storageWarning");
+    if (banner) { banner.style.display = "block"; banner.textContent = "⚠️ " + ((err && err.message) || err); }
+    offlineBarUpdate("Back online");
+  }
+  if (typeof qabFlushPending === "function") { try { qabFlushPending(); } catch (e) { /* retried later */ } }
+  if (typeof qabSync === "function") { try { qabSync(); } catch (e) { /* retried later */ } }
+};
+
 // Called once by auth.js after a successful sign-in, and again after sign-out ->
 // sign-in as a different user. Loads that user's data from Supabase, then renders.
 async function initAppState() {
@@ -53,6 +100,12 @@ async function initAppState() {
     banner.style.display = "block";
     banner.textContent = "⚠️ Couldn't load your teams from the server — check your internet connection and reload the page. Nothing will be saved until they load.";
   }
+  const rep = scoutSyncReport;
+  if (rep && rep.error && banner) {
+    banner.style.display = "block";
+    banner.textContent = "⚠️ Some changes made offline couldn't be synced: " + ((rep.error && rep.error.message) || rep.error);
+  }
+  offlineBarUpdate(rep && rep.sent ? `Synced ${rep.sent} team${rep.sent === 1 ? "" : "s"} changed while offline ✓` : "");
   renderAll();
   if (typeof renderAdmin === "function") renderAdmin();
 }
@@ -108,6 +161,7 @@ el("btnDeleteOpponent").addEventListener("click", () => {
   const opp = currentOpponent();
   if (!opp) return;
   if (!oppCanManage(opp)) { alert("Only the team's owner or an admin can delete it."); return; }
+  if (scoutOffline) { alert("You're offline. Deleting a team needs a connection — try again when you have signal."); return; }
   const shareNote = opp._meta && !opp._meta.isOwner ? ` It belongs to ${opp._meta.ownerEmail || "another coach"} and will be deleted for everyone.` : "";
   if (!confirm(`Delete "${opp.name}" and all its processed games?${shareNote} This can't be undone.`)) return;
   delete state.opponents[opp.id];
@@ -1141,7 +1195,6 @@ function renderGcReports() {
     gcPnPage = null; el("gcNotesHolder").innerHTML = `<p class="hint">Import at least one game, then pick a team to see its notes.</p>`;
     el("gcSituationsHolder").innerHTML = `<p class="hint">No games imported yet for this opponent.</p>`;
     sitRenderCompare();
-  if (typeof spRender === "function") spRender();
     if (typeof spRender === "function") spRender();
     lastGcTotalsArray = [];
     return;
@@ -1324,6 +1377,7 @@ function renderGcReports() {
 
   sitRenderSituations(el("gcSituationsHolder"), opp, selectedTeam);
   sitRenderCompare();
+  if (typeof spRender === "function") spRender();
 
   teamFilter.onchange = renderGcReports;
 }

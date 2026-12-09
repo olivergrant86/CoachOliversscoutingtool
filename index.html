@@ -11,6 +11,11 @@
 <link rel="apple-touch-icon" href="img/logo.png" />
 <title>Duncan Demon Diamond Analytics</title>
 <link rel="stylesheet" href="css/style.css" />
+<link rel="manifest" href="manifest.webmanifest" />
+<script>
+  // Screen mode (Normal / Bright sun / Night) before anything draws — see js/screenmode.js.
+  try { var m = localStorage.getItem("dda-screen-mode"); if (m === "sun" || m === "night") document.documentElement.setAttribute("data-screen", m); } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -61,6 +66,7 @@
   </div>
   <div class="opponent-select">
     <span id="currentUserLabel" style="color:#cfd9e2;font-size:.85rem;margin-right:10px;"></span>
+    <button class="btn small screen-btn" data-screen-btn type="button">◐ Normal</button>
     <button id="btnAuthSignOut" class="btn small">Log Out</button>
     <label for="opponentPicker">Opponent</label>
     <select id="opponentPicker"><option value="">— none —</option></select>
@@ -69,6 +75,8 @@
     <button id="btnDeleteOpponent" class="btn small danger">Delete</button>
   </div>
 </header>
+
+<div id="offlineBar" class="offline-bar" role="status" style="display:none;"></div>
 
 <nav class="tabs">
   <button class="tab-btn active" data-tab="gclog">Import Game Log</button>
@@ -307,6 +315,7 @@
     <div class="gd-topbar">
       <button id="btnGdMenu" class="gd-btn small" aria-expanded="false">☰ Menu</button>
       <select id="gcGdTeamPicker" aria-label="Team"><option value="">— choose a team —</option></select>
+      <button class="gd-btn small screen-btn" data-screen-btn type="button">◐ Normal</button>
       <div id="gcGdActions" class="gd-actions"></div>
     </div>
     <div class="gd-page">
@@ -319,6 +328,7 @@
     <div class="gd-topbar">
       <button id="btnPmMenu" class="gd-btn small" aria-expanded="false">☰ Menu</button>
       <select id="pmTeamPicker" aria-label="Opponent team"><option value="">— choose a team —</option></select>
+      <button class="gd-btn small screen-btn" data-screen-btn type="button">◐ Normal</button>
       <div id="pmActions" class="gd-actions"></div>
     </div>
     <div class="gd-page">
@@ -331,6 +341,7 @@
     <div class="gd-topbar">
       <button id="btnQabMenu" class="gd-btn small" aria-expanded="false">☰ Menu</button>
       <div class="qab-topbar-title">Quality At-Bats</div>
+      <button class="gd-btn small screen-btn" data-screen-btn type="button">◐ Normal</button>
       <div id="qabActions" class="gd-actions"></div>
     </div>
     <div class="gd-page">
@@ -401,6 +412,13 @@
 <script src="js/seriesprep.js"></script>
 <script src="js/qab.js"></script>
 <script src="js/hitter-cards.js"></script>
+<script src="js/screenmode.js"></script>
 <script src="js/auth.js"></script>
+<script>
+  // Keep a copy of the app on this device so it opens with no signal (see sw.js).
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+  }
+</script>
 </body>
 </html>

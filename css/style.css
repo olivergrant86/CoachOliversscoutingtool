@@ -524,3 +524,41 @@ body.gd-focus .shared-notice{display:none !important;}
 .gc-games-filter{gap:10px;flex-wrap:wrap;align-items:flex-end;margin:8px 0 0;}
 .gc-games-filter label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:700;flex:0 1 260px;min-width:0;}
 .gc-games-filter select{max-width:100%;}
+
+/* ---------- offline bar (see storage.js / app.js) ---------- */
+.offline-bar{padding:8px 20px; font-size:.9rem; line-height:1.4; border-bottom:1px solid;}
+.offline-bar.off{background:#fff4d6; color:#5c4a00; border-color:#ecd48a;}
+.offline-bar.ok{background:#e7f5ec; color:#1e5e37; border-color:#a8d5b8;}
+body.gd-focus .offline-bar{position:sticky; top:0; z-index:7; padding:4px 10px; font-size:.82rem;}
+.screen-btn{white-space:nowrap;}
+
+/* ---------- screen modes (see js/screenmode.js) ----------
+ * Bright sun: more contrast everywhere, black text, darker borders, a little heavier type.
+ * Night: the whole page is flipped dark (photos and the logo flipped back so they look normal).
+ * The filters sit on <html> so pop-up sheets still position against the screen. */
+html[data-screen="sun"]{
+  --bg:#ffffff; --text:#000000; --muted:#1f2933; --border:#5d6a75;
+  filter:contrast(1.22) saturate(1.15);
+}
+html[data-screen="sun"] body{font-weight:500;}
+html[data-screen="sun"] .hint, html[data-screen="sun"] .msg{color:#1f2933;}
+html[data-screen="sun"] .data-table th{background:#dfe5ea;}
+html[data-screen="sun"] .gd-page{border-width:2px;}
+html[data-screen="sun"] .gd-btn{border-width:2px; font-weight:600;}
+
+html[data-screen="night"]{
+  background:#fff;
+  filter:invert(0.93) hue-rotate(180deg);
+}
+html[data-screen="night"] body{background:var(--bg);}
+/* the black header and tab bar would flip to white — make them light first so they end up dark */
+html[data-screen="night"] .topbar{background:#ececec; color:#000;}
+html[data-screen="night"] .tabs{background:#e0e0e0;}
+html[data-screen="night"] .opponent-select label, html[data-screen="night"] #currentUserLabel{color:#333 !important;}
+html[data-screen="night"] .tab-btn{color:#444;}
+html[data-screen="night"] .tab-btn.active{color:#000;}
+html[data-screen="night"] img, html[data-screen="night"] video{filter:invert(1) hue-rotate(180deg);}
+
+@media print{
+  html[data-screen]{filter:none !important;}
+}

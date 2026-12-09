@@ -27,15 +27,41 @@ function resetMsg(text, isError = false) {
   el.style.color = isError ? "#b3352c" : "#2e8b57";
 }
 
+// No signal: open the app as the last person who signed in on this device, from its saved copy.
+async function openOffline(cached) {
+  scoutSetUser({ id: cached.id, email: cached.email, isAdmin: !!cached.isAdmin }); // storage.js
+  if (typeof adminSetVisible === "function") adminSetVisible(false);
+  scoutGoOffline();
+  const cache = await scoutCacheRead();
+  if (!cache) {
+    scoutSetUser(null);
+    showScreen("authGate");
+    authMsg("No signal, and this iPad doesn't have a saved copy of your teams yet. Open the app once with a connection and it will keep a copy for next time.", true);
+    return;
+  }
+  showScreen("appRoot");
+  const label = document.getElementById("currentUserLabel");
+  if (label) label.textContent = cached.email;
+  await initAppState(); // defined in app.js
+}
+
 async function handleAuthenticated() {
-  const { data: { user } } = await supabaseClient.auth.getUser();
+  let user = null, userErr = null;
+  try {
+    const r = await scoutWithTimeout(supabaseClient.auth.getUser(), 9000);
+    user = r.data && r.data.user; userErr = r.error;
+  } catch (e) { userErr = e; }
+  const cached = scoutLastUser();
+  if (!user && userErr && scoutIsNetErr(userErr) && cached) { await openOffline(cached); return; }
   if (!user) { showScreen("authGate"); return; }
 
-  const { data: profile, error } = await supabaseClient
-    .from("profiles")
-    .select("approved, is_admin")
-    .eq("id", user.id)
-    .maybeSingle();
+  let profile = null, error = null;
+  try {
+    const r = await scoutWithTimeout(supabaseClient.from("profiles").select("approved, is_admin").eq("id", user.id).maybeSingle(), 9000);
+    profile = r.data; error = r.error;
+  } catch (e) { error = e; }
+
+  if (error && scoutIsNetErr(error) && cached && cached.id === user.id) { await openOffline(cached); return; }
 
   if (error) {
     console.warn("Couldn't check approval status.", error);
@@ -52,6 +78,7 @@ async function handleAuthenticated() {
   }
 
   scoutSetUser({ id: user.id, email: user.email, isAdmin: !!profile.is_admin }); // storage.js
+  scoutRememberUser({ id: user.id, email: user.email, isAdmin: !!profile.is_admin });
   if (typeof adminSetVisible === "function") adminSetVisible(!!profile.is_admin);
   showScreen("appRoot");
   const label = document.getElementById("currentUserLabel");
@@ -60,9 +87,17 @@ async function handleAuthenticated() {
 }
 
 async function initAuth() {
-  const { data: { session } } = await supabaseClient.auth.getSession();
+  let session = null, sessErr = null;
+  try {
+    const r = await scoutWithTimeout(supabaseClient.auth.getSession(), 9000);
+    session = r.data && r.data.session; sessErr = r.error;
+  } catch (e) { sessErr = e; }
+  const cached = scoutLastUser();
   if (session) {
     await handleAuthenticated();
+  } else if (cached && (sessErr || (typeof navigator !== "undefined" && navigator.onLine === false))) {
+    // Couldn't check the sign-in because there's no signal — not because they signed out.
+    await openOffline(cached);
   } else {
     showScreen("authGate");
   }
@@ -77,6 +112,7 @@ async function initAuth() {
       if (scoutUser && scoutUser.id === session.user.id) return;
       await handleAuthenticated();
     } else if (event === "SIGNED_OUT") {
+      await scoutForgetDevice();
       scoutSetUser(null);
       showScreen("authGate");
     }
@@ -107,7 +143,10 @@ document.getElementById("btnAuthSignIn").addEventListener("click", async () => {
 });
 
 document.getElementById("btnAuthSignOut").addEventListener("click", async () => {
-  await supabaseClient.auth.signOut();
+  if (scoutOffline && !confirm("You're offline. Logging out removes this iPad's saved copy of your teams, and any changes that haven't synced yet will be lost. Log out anyway?")) return;
+  await scoutForgetDevice();
+  if (scoutOffline) { scoutSetUser(null); showScreen("authGate"); }
+  await supabaseClient.auth.signOut().catch(() => {});
 });
 
 document.getElementById("btnPendingSignOut").addEventListener("click", async () => {

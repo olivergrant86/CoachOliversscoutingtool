@@ -28,6 +28,134 @@ let scoutLoadFailed = false;
 // Saves run one at a time so version numbers stay in step.
 let scoutSaveChain = Promise.resolve();
 
+/* ---------- offline copy (IndexedDB) ----------
+ * Every load and every save also writes the whole team list, plus what the server last had
+ * (scoutSaved), to IndexedDB on this device. With no signal the app opens from that copy;
+ * changes made offline are saved there and sent with the normal version-checked save when
+ * the connection comes back (see scoutStartReconnectWatch).
+ */
+// True while the server can't be reached — saves go to this device only.
+let scoutOffline = false;
+// Called (by app.js) when the connection comes back and pending changes were sent.
+let scoutOnReconnect = null;
+// Set when the app opened from this device's copy instead of the server.
+let scoutOpenedOffline = false;
+
+const SCOUT_IDB = "dda-offline", SCOUT_IDB_STORE = "kv";
+const SCOUT_LAST_USER = "dda-last-user";
+const SCOUT_NET_TIMEOUT = 9000;
+
+function scoutIdb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") { reject(new Error("no indexedDB")); return; }
+    const req = indexedDB.open(SCOUT_IDB, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(SCOUT_IDB_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function scoutIdbGet(key) {
+  try {
+    const db = await scoutIdb();
+    return await new Promise((res, rej) => {
+      const r = db.transaction(SCOUT_IDB_STORE).objectStore(SCOUT_IDB_STORE).get(key);
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  } catch (e) { return undefined; }
+}
+async function scoutIdbSet(key, val) {
+  try {
+    const db = await scoutIdb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction(SCOUT_IDB_STORE, "readwrite");
+      if (val === undefined) tx.objectStore(SCOUT_IDB_STORE).delete(key); else tx.objectStore(SCOUT_IDB_STORE).put(val, key);
+      tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+    });
+    return true;
+  } catch (e) { console.warn("Couldn't save the offline copy on this device.", e); return false; }
+}
+function scoutCacheKey() { return "state:" + (scoutUser ? scoutUser.id : ""); }
+
+// The whole team list as JSON-safe data, plus the server baseline.
+async function scoutCacheWrite(state) {
+  if (!scoutUser || !state) return;
+  await scoutIdbSet(scoutCacheKey(), {
+    opponents: JSON.parse(JSON.stringify(state.opponents || {})),
+    currentOpponentId: state.currentOpponentId || null,
+    saved: JSON.parse(JSON.stringify(scoutSaved)),
+    at: new Date().toISOString(),
+  });
+}
+async function scoutCacheRead() { return scoutUser ? scoutIdbGet(scoutCacheKey()) : undefined; }
+
+// Teams in the cached copy that were changed (or created) on this device and never reached the server.
+function scoutPendingIds(cache) {
+  if (!cache || !cache.opponents) return [];
+  return Object.values(cache.opponents).filter(opp => {
+    const sv = cache.saved && cache.saved[opp.id];
+    if (!sv) return true;
+    if (opp._meta && opp._meta.canEdit === false) return false;
+    return JSON.stringify(scoutOppData(opp)) !== sv.data || (opp.name !== sv.name && opp._meta && opp._meta.canManage);
+  }).map(o => o.id);
+}
+
+// Who signed in last on this device, so the app can open with no signal.
+function scoutRememberUser(u) {
+  try { if (u) localStorage.setItem(SCOUT_LAST_USER, JSON.stringify(u)); else localStorage.removeItem(SCOUT_LAST_USER); } catch (e) { /* convenience */ }
+}
+function scoutLastUser() {
+  try { const u = JSON.parse(localStorage.getItem(SCOUT_LAST_USER)); return u && u.id ? u : null; } catch (e) { return null; }
+}
+// Signing out removes this device's offline copy too.
+async function scoutForgetDevice() {
+  const u = scoutLastUser();
+  scoutRememberUser(null);
+  if (u) await scoutIdbSet("state:" + u.id, undefined);
+}
+
+// Errors that mean "no connection" rather than "the server said no".
+function scoutIsNetErr(e) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const m = String((e && (e.message || e.name || e.code)) || e || "");
+  return !!(e && e.offline) || /failed to fetch|load failed|network|timed? ?out|fetch|abort|offline|AuthRetryableFetchError/i.test(m) || m === "";
+}
+function scoutWithTimeout(promise, ms) {
+  let t;
+  return Promise.race([
+    Promise.resolve(promise).finally(() => clearTimeout(t)),
+    new Promise((_, rej) => { t = setTimeout(() => rej(new Error("Network timed out")), ms || SCOUT_NET_TIMEOUT); }),
+  ]);
+}
+function scoutOfflineError() {
+  const e = new Error("You're offline — saved on this device. It will sync when you're back online.");
+  e.offline = true;
+  return e;
+}
+
+// While offline: check for a connection every 20 seconds and when the device says it's back.
+let scoutReconnectTimer = null;
+function scoutStartReconnectWatch() {
+  if (scoutReconnectTimer) return;
+  const tryNow = async () => {
+    if (!scoutOffline || !scoutUser) return;
+    try {
+      const { error } = await scoutWithTimeout(supabaseClient.from(SCOUT_OPP_TABLE).select("id").limit(1), 8000);
+      if (error) throw error;
+    } catch (e) { return; }
+    scoutOffline = false;
+    clearInterval(scoutReconnectTimer); scoutReconnectTimer = null;
+    if (typeof scoutOnReconnect === "function") scoutOnReconnect();
+  };
+  scoutReconnectTimer = setInterval(tryNow, 20000);
+  window.addEventListener("online", () => setTimeout(tryNow, 1500));
+  setTimeout(tryNow, 3000);
+}
+function scoutGoOffline() {
+  if (!scoutOffline) { scoutOffline = true; if (typeof scoutOnOfflineChange === "function") scoutOnOfflineChange(); }
+  scoutStartReconnectWatch();
+}
+let scoutOnOfflineChange = null;
+
 function scoutSetUser(u) { scoutUser = u; scoutSaved = {}; }
 
 // The parts of a team that live in opponents.data (everything except name/notes/permissions).
@@ -87,10 +215,40 @@ async function loadState() {
   scoutSaved = {};
   const empty = { opponents: {}, currentOpponentId: null };
   if (!scoutUser) return empty;
+  scoutOpenedOffline = false;
+  const cache = await scoutCacheRead();
+  const fromCache = () => {
+    const st = { opponents: cache.opponents || {}, currentOpponentId: null };
+    scoutSaved = cache.saved || {};
+    let cur = null;
+    try { cur = localStorage.getItem(scoutCurrentKey()); } catch (e) { cur = null; }
+    st.currentOpponentId = cur && st.opponents[cur] ? cur : (cache.currentOpponentId && st.opponents[cache.currentOpponentId] ? cache.currentOpponentId : null);
+    scoutOpenedOffline = true;
+    scoutGoOffline();
+    return st;
+  };
+  // Already known to be offline (opened with no signal): use this device's copy right away.
+  if (scoutOffline && cache) return fromCache();
+
+  // Changes made offline last time go up first, with the normal "nobody else saved since" check.
+  scoutSyncReport = null;
+  const pending = scoutPendingIds(cache);
+  if (pending.length) {
+    scoutSaved = cache.saved || {};
+    const tmp = { opponents: cache.opponents, currentOpponentId: cache.currentOpponentId };
+    try {
+      await scoutWithTimeout(scoutPushChanges(tmp), 30000);
+      scoutSyncReport = { sent: pending.length };
+    } catch (err) {
+      if (scoutIsNetErr(err)) return fromCache();
+      scoutSyncReport = { sent: 0, error: err };
+    }
+    scoutSaved = {};
+  }
 
   try {
-    const { data: access, error: accErr } = await supabaseClient
-      .from(SCOUT_ACCESS_TABLE).select("opponent_id, can_edit").eq("user_id", scoutUser.id);
+    const { data: access, error: accErr } = await scoutWithTimeout(supabaseClient
+      .from(SCOUT_ACCESS_TABLE).select("opponent_id, can_edit").eq("user_id", scoutUser.id));
     if (accErr) throw accErr;
     const accessById = {};
     (access || []).forEach(a => { accessById[a.opponent_id] = a; });
@@ -102,14 +260,14 @@ async function loadState() {
       const ids = Object.keys(accessById).map(id => `"${id.replace(/"/g, "")}"`);
       q = ids.length ? q.or(`owner_id.eq.${scoutUser.id},id.in.(${ids.join(",")})`) : q.eq("owner_id", scoutUser.id);
     }
-    const { data: rows, error: oppErr } = await q;
+    const { data: rows, error: oppErr } = await scoutWithTimeout(q, 45000);
     if (oppErr) throw oppErr;
 
     const oppIds = (rows || []).map(r => r.id);
     let noteRows = [];
     if (oppIds.length) {
-      const { data: nr, error: noteErr } = await supabaseClient
-        .from(SCOUT_NOTES_TABLE).select("*").in("opponent_id", oppIds);
+      const { data: nr, error: noteErr } = await scoutWithTimeout(supabaseClient
+        .from(SCOUT_NOTES_TABLE).select("*").in("opponent_id", oppIds));
       if (noteErr) throw noteErr;
       noteRows = nr || [];
     }
@@ -132,9 +290,12 @@ async function loadState() {
     let cur = null;
     try { cur = localStorage.getItem(scoutCurrentKey()); } catch (e) { cur = null; }
     state.currentOpponentId = cur && state.opponents[cur] ? cur : null;
+    scoutOffline = false;
+    scoutCacheWrite(state);
     return state;
   } catch (err) {
     console.warn("Couldn't load your data from the server.", err);
+    if (cache && scoutIsNetErr(err)) { scoutSaved = {}; return fromCache(); }
     scoutLoadFailed = true;
     return empty;
   }
@@ -146,11 +307,28 @@ function scoutConflictError(name) {
   return e;
 }
 
+// What happened to changes made offline, for the banner: { sent } or { sent: 0, error }.
+let scoutSyncReport = null;
+
 async function scoutSaveNow(state) {
   if (!scoutUser) throw new Error("Not signed in.");
   try { localStorage.setItem(scoutCurrentKey(), state.currentOpponentId || ""); } catch (e) { /* convenience */ }
   if (scoutLoadFailed) throw new Error("Your teams didn't load, so nothing was saved. Reload the page.");
+  // This device first, so nothing is lost if the signal drops mid-save.
+  await scoutCacheWrite(state);
+  if (scoutOffline) throw scoutOfflineError();
+  try {
+    await scoutPushChanges(state);
+  } catch (err) {
+    if (!err.conflict && scoutIsNetErr(err)) { scoutGoOffline(); throw scoutOfflineError(); }
+    throw err;
+  } finally {
+    await scoutCacheWrite(state); // the new server baseline
+  }
+}
 
+// Sends every changed team to the server (version-checked). Throws the first error.
+async function scoutPushChanges(state) {
   const errors = [];
 
   for (const opp of Object.values(state.opponents)) {
@@ -233,6 +411,7 @@ async function scoutLoadNotes(oppId) {
 // on a copy of the notes, sends only the notes that were added, edited or removed, then
 // returns the team's notes as the server now has them (including other coaches' notes).
 async function scoutCommitNotes(oppId, currentNotes, mutate) {
+  if (scoutOffline) throw scoutOfflineError();
   const before = JSON.parse(JSON.stringify(currentNotes || {}));
   const after = JSON.parse(JSON.stringify(currentNotes || {}));
   mutate(after);
@@ -302,6 +481,7 @@ async function scoutAdminSetApproved(userId, approved) {
 /* ---------- quality at-bat charts (qab.js) ---------- */
 
 async function scoutQabList() {
+  if (scoutOffline) throw scoutOfflineError();
   if (!scoutUser) throw new Error("Not signed in.");
   const { data, error } = await supabaseClient.from("qab_games")
     .select("id, game_date, opponent, data").eq("owner_id", scoutUser.id).order("game_date", { ascending: true });
@@ -310,6 +490,7 @@ async function scoutQabList() {
 }
 
 async function scoutQabSave(game) {
+  if (scoutOffline) throw scoutOfflineError();
   if (!scoutUser) throw new Error("Not signed in.");
   const row = {
     id: game.id, owner_id: scoutUser.id, game_date: game.date, opponent: game.opponent || "",
