@@ -63,10 +63,17 @@ function rbSeasonStats(season) {
     all("events").filter(e => e.pitcherTeam === T), all("scores").filter(s => s.pitcherTeam === T),
     all("outsLog").filter(o => o.team === T), all("wildPitches").filter(w => w.team === T), all("steals").filter(s => s.pitcherTeam === T));
 
+  // Games each player appeared in (batting / pitching).
+  const gBat = {}, gPit = {};
+  logs.forEach(g => {
+    new Set((g.events || []).filter(e => e.team === T && e.batter).map(e => e.batter)).forEach(n => { gBat[n] = (gBat[n] || 0) + 1; });
+    new Set((g.events || []).filter(e => e.pitcherTeam === T && e.pitcher).map(e => e.pitcher)).forEach(n => { gPit[n] = (gPit[n] || 0) + 1; });
+  });
+
   const hitters = Object.values(bat).filter(t => t.PA > 0 && (!t.team || t.team === T) && t.name).map(t => {
     const m = computeBattingMetrics(t);
     return {
-      name: t.name, season, PA: t.PA, AB: t.AB, H: t.H, "2B": t["2B"], "3B": t["3B"], HR: t.HR, RBI: t.RBI, R: t.RunsScored,
+      name: t.name, season, G: gBat[t.name] || 0, PA: t.PA, AB: t.AB, H: t.H, "2B": t["2B"], "3B": t["3B"], HR: t.HR, RBI: t.RBI, R: t.RunsScored,
       BB: t.BB, HBP: t.HBP, SB: t.SB, XBH: t.XBH, TB: m.totalBases, K: t.K,
       AVG: t.AB ? m.avg : null, OBP: t.PA ? m.obp : null, SLG: t.AB ? m.slg : null, OPS: t.PA ? m.ops : null,
       KPCT: t.PA ? t.K / t.PA * 100 : null,
@@ -76,7 +83,8 @@ function rbSeasonStats(season) {
     const ip = p.outs / 3;
     const ab = p.battersFaced - p.BB - p.HBP;
     return {
-      name: p.name, season, outs: p.outs, IP: ip, BF: p.battersFaced, K: p.K, BB: p.BB, H: p.H, ER: p.ER, R: p.R,
+      name: p.name, season, G: gPit[p.name] || 0, outs: p.outs, IP: ip, BF: p.battersFaced, K: p.K, BB: p.BB, HBP: p.HBP, H: p.H, ER: p.ER, R: p.R,
+      P: p.pitchesThrown || 0, S: p.strikesThrown || 0,
       ERA: ip ? p.ER / ip * RB_INNINGS : null, WHIP: ip ? (p.H + p.BB + p.HBP) / ip : null,
       K7: ip ? p.K / ip * RB_INNINGS : null, BB7: ip ? (p.BB + p.HBP) / ip * RB_INNINGS : null,
       OAVG: ab > 0 ? p.H / ab : null, STRK: p.pitchesThrown ? p.strikesThrown / p.pitchesThrown * 100 : null,
@@ -153,6 +161,247 @@ function rbLeader(st, cat) {
   return { value: best, players: pool.filter(p => rbSame(p[cat[0]], best)) };
 }
 
+
+/* ===================== careers ===================== */
+// A player's career = every picked season he shows up in, added together. GameChanger spells
+// names differently from year to year ("C Barham", "Colten" / "Colton", "Matt" / "Matthew"), so
+// names are matched loosely — but only when it's safe:
+//   • the seasons don't overlap (two names in the same season are two players), and
+//   • they're at most RB_CAREER_SPAN years apart (high school is four seasons);
+//   • first + last name: one of them must match exactly (nicknames count), the other may be off
+//     by a letter; an initial ("C Barham") joins a full name only if exactly one fits.
+// Every combine is listed on the page, and a coach can mark any pair "not the same player".
+const RB_CAREER_SPAN = 3;
+const RB_NICKS = [
+  ["matt", "matthew"], ["mike", "michael", "mikey"], ["will", "william", "bill", "billy", "liam"], ["bob", "robert", "rob", "robbie", "bobby"],
+  ["jake", "jacob"], ["alex", "alexander"], ["chris", "christopher"], ["tony", "anthony"], ["josh", "joshua"],
+  ["zach", "zachary", "zack", "zak"], ["sam", "samuel", "sammy"], ["ben", "benjamin"], ["dan", "daniel", "danny"],
+  ["tom", "thomas", "tommy"], ["jim", "james", "jimmy", "jamie"], ["joe", "joseph", "joey"], ["nate", "nathan", "nathaniel"],
+  ["andy", "andrew", "drew"], ["cam", "cameron"], ["nick", "nicholas", "nic"], ["johnny", "john", "jon", "jonathan", "jack"],
+  ["dave", "david"], ["steve", "steven", "stephen"], ["tim", "timothy"], ["ed", "eddie", "edward"], ["ted", "teddy", "theodore", "theo"],
+  ["greg", "gregory"], ["jeff", "jeffrey"], ["ricky", "rick", "richard", "rich", "dick"], ["charlie", "charles", "chuck"],
+  ["gabe", "gabriel"], ["isaac", "ike"], ["jose", "pepe"], ["kenny", "ken", "kenneth"], ["larry", "lawrence"], ["max", "maxwell"],
+  ["pat", "patrick"], ["pete", "peter"], ["ron", "ronald", "ronnie"], ["tj", "t.j."], ["jd", "j.d."], ["cj", "c.j."],
+];
+const RB_NICK = {};
+RB_NICKS.forEach((g, i) => g.forEach(n => { RB_NICK[n] = i; }));
+
+function rbNorm(name) {
+  const words = String(name || "").toLowerCase().replace(/[.'’`]/g, "").replace(/[-_,]/g, " ").split(/\s+/)
+    .filter(w => w && !/^(jr|sr|ii|iii|iv)$/.test(w));
+  if (!words.length) return { first: "", last: "" };
+  if (words.length === 1) return { first: "", last: words[0] };
+  return { first: words[0], last: words.slice(1).join("") };
+}
+function rbLev(a, b) {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+// Off by one letter (only for real words — "Hitter1" vs "Hitter2" are different players).
+function rbTypo(a, b) {
+  return a.length >= 4 && b.length >= 4 && /^[a-z]+$/.test(a) && /^[a-z]+$/.test(b) && rbLev(a, b) <= 1;
+}
+function rbFirstSame(a, b) {
+  return a === b || (RB_NICK[a] != null && RB_NICK[a] === RB_NICK[b]) ||
+    (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
+}
+// "exact" | "close" | "initial" | null
+function rbNameMatch(x, y) {
+  const a = rbNorm(x), b = rbNorm(y);
+  if (!a.last || !b.last) return null;
+  if (a.first === b.first && a.last === b.last) return "exact";
+  const lastSame = a.last === b.last, lastClose = lastSame || rbTypo(a.last, b.last);
+  if (!lastClose) return null;
+  if (!a.first || !b.first) return null; // a lone last name could be anybody
+  if (a.first.length === 1 || b.first.length === 1) return lastSame && a.first[0] === b.first[0] ? "initial" : null;
+  if (rbFirstSame(a.first, b.first)) return "close";
+  if (lastSame && rbTypo(a.first, b.first)) return "close";
+  return null;
+}
+const rbPairKey = (a, b) => [a, b].map(n => n.trim()).sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase())).join("|");
+
+// Coaches' "not the same player" calls, kept on the Duncan season records so they sync.
+function rbNotSame() {
+  const out = new Set();
+  rbSeasons().forEach(s => ((state.opponents[s.id] || {}).rbNotSame || []).forEach(k => out.add(k)));
+  return out; // as saved (for showing); compare with rbNotSameLower
+}
+
+function rbCareer(stats, picked) {
+  const notSame = new Set([...rbNotSame()].map(k => k.toLowerCase()));
+  // One entry per name per season, holding that season's batting and pitching lines.
+  const entries = {};
+  picked.forEach(s => {
+    const st = stats[s.id];
+    const add = (p, kind) => {
+      const k = s.id + "\u0000" + p.name;
+      const e = entries[k] || (entries[k] = { name: p.name, season: s, bat: null, pit: null });
+      e[kind] = p;
+    };
+    st.hitters.forEach(p => add(p, "bat"));
+    st.pitchers.forEach(p => add(p, "pit"));
+  });
+  const list = Object.values(entries);
+  const firstLen = e => rbNorm(e.name).first.length;
+  const size = e => (e.bat ? e.bat.PA : 0) + (e.pit ? e.pit.BF : 0);
+  list.sort((a, b) => (firstLen(b) > 1) - (firstLen(a) > 1) || size(b) - size(a) || b.season.year - a.season.year);
+
+  const people = [], unsure = [];
+  list.forEach(e => {
+    const fits = people.filter(p => {
+      if (p.entries.some(x => x.season.id === e.season.id)) return false;
+      const years = p.entries.map(x => x.season.year).concat(e.season.year);
+      if (Math.max(...years) - Math.min(...years) > RB_CAREER_SPAN) return false;
+      return p.entries.every(x => {
+        if (x.name === e.name) return true;
+        if (notSame.has(rbPairKey(x.name, e.name).toLowerCase())) return false;
+        return !!rbNameMatch(x.name, e.name);
+      });
+    });
+    // Several fit: an exact spelling wins; otherwise leave it on its own and say so.
+    const exact = fits.length > 1 ? fits.filter(p => p.entries.some(x => x.name === e.name)) : fits;
+    if (exact.length === 1) exact[0].entries.push(e);
+    else {
+      if (fits.length > 1) unsure.push({ name: e.name, season: e.season.label, options: fits.map(p => `${rbCareerName(p)} (${p.entries.map(x => x.season.label).sort().join(", ")})`) });
+      people.push({ entries: [e] });
+    }
+  });
+
+  const merges = [];
+  people.forEach(p => {
+    p.name = rbCareerName(p);
+    p.entries.sort((a, b) => a.season.year - b.season.year);
+    p.yrs = p.entries.map(x => x.season.label).join(", ");
+    p.nSeasons = p.entries.length;
+    const others = [...new Set(p.entries.map(x => x.name))].filter(n => n !== p.name);
+    others.forEach(n => merges.push({ name: p.name, other: n, seasons: p.entries.filter(x => x.name === n).map(x => x.season.label).join(", ") }));
+  });
+
+  const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const hitters = [], pitchers = [];
+  people.forEach(p => {
+    const b = p.entries.map(x => x.bat).filter(Boolean);
+    if (b.length) {
+      const t = {}; ["G", "PA", "AB", "H", "2B", "3B", "HR", "RBI", "R", "BB", "HBP", "SB", "XBH", "TB", "K"].forEach(k => { t[k] = sum(b, k); });
+      hitters.push(Object.assign(t, {
+        name: p.name, yrs: p.yrs, nSeasons: b.length,
+        AVG: t.AB ? t.H / t.AB : null, OBP: t.PA ? (t.H + t.BB + t.HBP) / t.PA : null, SLG: t.AB ? t.TB / t.AB : null,
+        KPCT: t.PA ? t.K / t.PA * 100 : null,
+      }));
+      const h = hitters[hitters.length - 1];
+      h.OPS = h.OBP != null && h.SLG != null ? h.OBP + h.SLG : null;
+    }
+    const q = p.entries.map(x => x.pit).filter(Boolean);
+    if (q.length) {
+      const t = {}; ["G", "outs", "BF", "K", "BB", "HBP", "H", "ER", "R", "P", "S"].forEach(k => { t[k] = sum(q, k); });
+      const ip = t.outs / 3, ab = t.BF - t.BB - t.HBP;
+      pitchers.push(Object.assign(t, {
+        name: p.name, yrs: p.yrs, nSeasons: q.length, IP: ip,
+        ERA: ip ? t.ER / ip * RB_INNINGS : null, WHIP: ip ? (t.H + t.BB + t.HBP) / ip : null,
+        K7: ip ? t.K / ip * RB_INNINGS : null, BB7: ip ? (t.BB + t.HBP) / ip * RB_INNINGS : null,
+        OAVG: ab > 0 ? t.H / ab : null, STRK: t.P ? t.S / t.P * 100 : null,
+      }));
+    }
+  });
+  // Career rate stats need a full qualifying season's worth (the biggest of the seasons picked).
+  const minPA = Math.max(0, ...picked.map(s => stats[s.id].qualPA));
+  const minOuts = Math.max(0, ...picked.map(s => stats[s.id].qualOuts));
+  return { hitters, pitchers, merges, unsure, minPA, minOuts, players: people.length };
+}
+
+// Players who count for a career category (rate stats need minPA / minOuts).
+function rbCareerPool(car, cat) {
+  const [key, , kind, , rate] = cat;
+  const list = kind === "bat" ? car.hitters : car.pitchers;
+  return list.filter(p => p[key] != null && isFinite(p[key]) && (!rate || (kind === "bat" ? p.PA >= car.minPA : p.outs >= car.minOuts)));
+}
+function rbCareerLeader(car, cat) {
+  const pool = rbCareerPool(car, cat);
+  if (!pool.length) return null;
+  let best = pool[0][cat[0]];
+  pool.forEach(p => { if (rbBetter(cat, p[cat[0]], best)) best = p[cat[0]]; });
+  if (cat[3] && best <= 0) return null;
+  return { value: best, players: pool.filter(p => rbSame(p[cat[0]], best)) };
+}
+
+// Which spelling to show: the fullest first name, then the most recent season.
+function rbCareerName(p) {
+  return p.entries.slice().sort((a, b) => rbNorm(b.name).first.length - rbNorm(a.name).first.length || b.season.year - a.season.year || b.name.length - a.name.length)[0].name;
+}
+
+// Table columns: [key, header, format code] — the same codes the team sites use.
+const RB_CAREER_HIT_COLS = [["G", "G", "i"], ["PA", "PA", "i"], ["AVG", "AVG", "3"], ["OBP", "OBP", "3"], ["SLG", "SLG", "3"], ["OPS", "OPS", "3"],
+  ["H", "H", "i"], ["2B", "2B", "i"], ["3B", "3B", "i"], ["HR", "HR", "i"], ["RBI", "RBI", "i"], ["R", "R", "i"], ["BB", "BB", "i"], ["SB", "SB", "i"]];
+const RB_CAREER_PIT_COLS = [["G", "G", "i"], ["IP", "IP", "ip"], ["ERA", "ERA", "2"], ["WHIP", "WHIP", "2"], ["K", "K", "i"], ["BB", "BB", "i"],
+  ["H", "H", "i"], ["OAVG", "Opp AVG", "3"], ["K7", "K/7", "1"], ["STRK", "Strike %", "pct"]];
+const RB_RATE_KEYS = new Set(RB_CATS.filter(c => c[4]).map(c => c[0]));
+function rbFmtCode(code, v, row) {
+  if (code === "ip") return row ? rbIp(row.outs) : rb1(v);
+  return ({ "3": rb3, "2": rb2, "1": rb1, i: rbInt, pct: rbPct })[code](v);
+}
+
+let rbCareerKind = "bat";     // career table: hitters or pitchers
+let rbCareerSort = { bat: "H", pit: "IP" };
+let rbCareerAll = false;      // show every player, not just the top 25
+
+function rbCareerHtml(car, picked) {
+  // Career leaders, one row per category.
+  let group = "";
+  const leadRows = RB_CATS.map(cat => {
+    const g = cat[2] === "bat" ? "Hitting" : "Pitching";
+    const head = g !== group ? (group = g, `<tr class="rb-group"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
+    const ld = rbCareerLeader(car, cat);
+    if (!ld) return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td><span class="rb-none">—</span></td><td></td><td></td></tr>`;
+    const who = ld.players.length > 3 ? `${ld.players.length} tied` : ld.players.map(p => rbEsc(p.name)).join(" / ");
+    return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td class="rb-name">${who}</td><td class="rb-num" style="font-weight:800;">${cat[5](ld.value, ld.players[0])}</td><td>${ld.players.length <= 3 ? ld.players.map(p => rbEsc(p.yrs)).join(" / ") : ""}</td></tr>`;
+  }).join("");
+
+  // Career stats table.
+  const isBat = rbCareerKind === "bat";
+  const cols = isBat ? RB_CAREER_HIT_COLS : RB_CAREER_PIT_COLS;
+  const key = rbCareerSort[rbCareerKind];
+  const cat = RB_CAT[key];
+  const hi = cat ? cat[3] : true;
+  let rows = (isBat ? car.hitters : car.pitchers).filter(p => p[key] != null && isFinite(p[key]));
+  if (RB_RATE_KEYS.has(key)) rows = rows.filter(p => isBat ? p.PA >= car.minPA : p.outs >= car.minOuts);
+  rows.sort((a, b) => (hi ? b[key] - a[key] : a[key] - b[key]) || a.name.localeCompare(b.name));
+  const shown = rbCareerAll ? rows : rows.slice(0, 25);
+  const opts = cols.filter(c => c[0] !== "G").map(c => `<option value="${c[0]}"${c[0] === key ? " selected" : ""}>${rbEsc(RB_CAT[c[0]] ? RB_CAT[c[0]][1] : c[1])}</option>`).join("");
+  const body = shown.map((p, i) => `<tr><td class="rb-rank">${i + 1}</td><td><span class="rb-name">${rbEsc(p.name)}</span></td><td style="white-space:nowrap;">${rbEsc(p.yrs)}</td>` +
+    cols.map(c => `<td class="rb-num"${c[0] === key ? ' style="font-weight:800;"' : ""}>${rbFmtCode(c[2], p[c[0]], p)}</td>`).join("") + `</tr>`).join("");
+
+  const mergeList = car.merges.length ? `<ul class="rb-merge">${car.merges.map(m =>
+    `<li><b>${rbEsc(m.name)}</b> also appears as <b>${rbEsc(m.other)}</b> (${rbEsc(m.seasons)}) <button class="btn small rb-noprint" type="button" data-rb-notsame="${rbEsc(rbPairKey(m.name, m.other))}">Not the same player</button></li>`).join("")}</ul>` : `<p class="rb-sub">No names needed combining.</p>`;
+  const apart = [...rbNotSame()];
+  const apartList = apart.length ? `<p class="rb-sub" style="margin-top:8px;">Kept apart by a coach: ${apart.map(k => `${rbEsc(k.split("|").join(" & "))} <button class="btn small rb-noprint" type="button" data-rb-same="${rbEsc(k)}">Combine again</button>`).join(" · ")}</p>` : "";
+  const unsure = car.unsure.length ? `<p class="rb-sub" style="margin-top:8px;">Left on their own because more than one player fits: ${car.unsure.map(u => `${rbEsc(u.name)} (${rbEsc(u.season)}) — ${u.options.map(rbEsc).join(" or ")}`).join("; ")}.</p>` : "";
+
+  return `<div class="rb-section"><h3>Career leaders</h3>
+      <p class="rb-sub">Each player's seasons added together (${rbEsc(picked.map(s => s.label).join(", "))}). Career AVG, OPS, ERA and other rates need ${car.minPA} PA / ${Math.round(car.minOuts / 3)} innings — a full qualifying season's worth.</p>
+      <div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Career</th><th>Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div></div>
+    <div class="rb-section"><h3>Career stats</h3>
+      <div class="rb-top-row rb-noprint">
+        <label style="font-weight:700;font-size:14px;">Show <select id="rbCareerKind"><option value="bat"${isBat ? " selected" : ""}>Hitters</option><option value="pit"${isBat ? "" : " selected"}>Pitchers</option></select></label>
+        <label style="font-weight:700;font-size:14px;">Sort by <select id="rbCareerSort">${opts}</select></label>
+        <span class="rb-sub" style="margin:0;">${rows.length} ${isBat ? "hitters" : "pitchers"}${RB_RATE_KEYS.has(key) ? " who qualify" : ""}</span>
+      </div>
+      ${rows.length ? `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th>#</th><th>Player</th><th>Seasons</th>${cols.map(c => `<th class="rb-num">${rbEsc(c[1])}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+        ${rows.length > 25 ? `<p class="rb-noprint" style="margin:8px 0 0;"><button class="btn small" type="button" id="rbCareerMore">${rbCareerAll ? "Show top 25" : `Show all ${rows.length}`}</button></p>` : ""}`
+        : `<p class="rb-sub">Nobody qualifies for this one yet.</p>`}
+    </div>
+    <div class="rb-section rb-noprint"><h3>Names combined for careers</h3>
+      <p class="rb-sub">Spellings that look like the same player in different seasons — an initial, a nickname or a one-letter typo — are added together, as long as the seasons don't overlap and are no more than ${RB_CAREER_SPAN + 1} years apart. If any of these are really two different players, tap <b>Not the same player</b>.</p>
+      ${mergeList}${apartList}${unsure}</div>`;
+}
+
 /* ===================== page ===================== */
 
 const RB_CSS = `
@@ -188,6 +437,9 @@ const RB_CSS = `
 .rb-note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;}
 .rb-num{text-align:right !important;font-variant-numeric:tabular-nums;}
 .rb-team-best{font-weight:800;color:#8a2820;}
+.rb-merge{margin:4px 0 0;padding-left:18px;font-size:14px;line-height:1.5;}
+.rb-merge li{margin:4px 0;}
+.rb-merge .btn{margin-left:6px;}
 @media (max-width:700px){.rb-title{font-size:22px;}.rb-section{padding:12px;}.rb-tbl{font-size:13px;}.rb-tbl .rb-cat{min-width:120px;}}
 @media print{.rb-chips,.rb-noprint{display:none !important;}.rb-section{border:0;padding:0;margin:10px 0;break-inside:avoid;}.rb-scroll{overflow:visible;}.rb-tbl{font-size:11px;}.rb-tbl td,.rb-tbl th{padding:3px 6px;}}
 `;
@@ -293,8 +545,33 @@ function rbSnapshot(stats, picked) {
       return [s.label, { text: String(show(t)), n: n != null && isFinite(n) ? n : null }];
     })),
   }));
+  const car = rbCareer(stats, picked);
+  const careerLeaders = {};
+  RB_CATS.forEach(cat => {
+    const ld = rbCareerLeader(car, cat);
+    if (ld) careerLeaders[cat[0]] = {
+      names: ld.players.length > 3 ? [`${ld.players.length} tied`] : ld.players.map(p => p.name),
+      yrs: ld.players.length > 3 ? "" : ld.players.map(p => p.yrs).join(" / "),
+      value: cat[5](ld.value, ld.players[0]), v: ld.value,
+    };
+  });
+  const pick = (rows, cols, rate) => rows.map(p => {
+    const o = { name: p.name, yrs: p.yrs, q: rate(p) };
+    cols.forEach(c => { o[c[0]] = p[c[0]] == null || !isFinite(p[c[0]]) ? null : Math.round(p[c[0]] * 10000) / 10000; });
+    if (p.outs != null) o.outs = p.outs;
+    return o;
+  });
+  const colDefs = cols => cols.map(c => ({ key: c[0], label: c[1], name: RB_CAT[c[0]] ? RB_CAT[c[0]][1] : c[1], fmt: c[2], hi: RB_CAT[c[0]] ? RB_CAT[c[0]][3] : true, rate: RB_RATE_KEYS.has(c[0]) }));
+  const career = {
+    minPA: car.minPA, minIP: Math.round(car.minOuts / 3),
+    leaders: careerLeaders,
+    hitCols: colDefs(RB_CAREER_HIT_COLS), pitCols: colDefs(RB_CAREER_PIT_COLS),
+    hitters: pick(car.hitters, RB_CAREER_HIT_COLS, p => p.PA >= car.minPA),
+    pitchers: pick(car.pitchers, RB_CAREER_PIT_COLS, p => p.outs >= car.minOuts),
+  };
   return {
-    version: 2,
+    version: 3,
+    career,
     title: "Duncan Demons Baseball — Record Book",
     publishedAt: new Date().toISOString(),
     seasons: picked.map(s => ({ label: s.label, year: s.year, games: s.games, qualPA: stats[s.id].qualPA, qualIP: Math.round(stats[s.id].qualOuts / 3) })),
@@ -318,7 +595,7 @@ function rbPublishedStatus() {
 async function rbPublish() {
   const seasons = rbSeasons().filter(s => rbPicked && rbPicked.has(s.id));
   if (!seasons.length) { alert("Tick at least one season first."); return; }
-  if (!confirm(`Publish the Record Book for ${seasons.map(s => s.label).join(", ")} to the team website (duncanbaseball.vercel.app)?\n\nAnyone with the team's player link will be able to see these player names and stats. It replaces whatever was published before.`)) return;
+  if (!confirm(`Publish the Record Book for ${seasons.map(s => s.label).join(", ")} to the team websites (duncanbaseball.vercel.app and the public duncanbaseballrecordbook.vercel.app)?\n\nAnyone on the internet will be able to see these player names and stats. It replaces whatever was published before.`)) return;
   const stats = {};
   seasons.forEach(s => { stats[s.id] = rbSeasonStats(s); });
   rbPublishMsg = "Publishing…"; rbRender();
@@ -356,13 +633,14 @@ function rbRender() {
         <button class="btn small" id="btnRbPrint" type="button">Print to PDF</button>
         ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<button class="btn small primary" id="btnRbPublish" type="button">Publish to team site</button>` : ""}
       </div></div>
-    ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<p class="rb-sub rb-noprint" style="text-align:right;margin:-6px 0 6px;"><span id="rbPublishStatus">${rbEsc(rbPublishMsg || rbPublishedStatus())}</span> Publishing sends the seasons ticked below to the Record Book page on duncanbaseball.vercel.app.</p>` : ""}
+    ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<p class="rb-sub rb-noprint" style="text-align:right;margin:-6px 0 6px;"><span id="rbPublishStatus">${rbEsc(rbPublishMsg || rbPublishedStatus())}</span> Publishing sends the seasons ticked below to duncanbaseball.vercel.app and duncanbaseballrecordbook.vercel.app.</p>` : ""}
     <div class="rb-chips">${chips}</div>
     ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : `
     <div class="rb-section"><h3>Category leaders${picked.length > 1 ? " — season by season" : ""}</h3>
       <p class="rb-sub">${rbEsc(range)}.${picked.length > 1 ? " ★ marks the best season among the ones picked." : ""}</p>
       ${rbLeadersHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Top 10 single seasons</h3><p class="rb-sub">Every player-season from ${rbEsc(range)}, best first.</p>${rbTopHtml(stats, picked)}</div>
+    ${rbCareerHtml(rbCareer(stats, picked), picked)}
     <div class="rb-section"><h3>Team seasons</h3>${rbTeamHtml(stats, picked)}</div>
     <p class="rb-note">Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game — ${picked.map(s => `${rbEsc(s.label)}: ${stats[s.id].qualPA} PA / ${Math.round(stats[s.id].qualOuts / 3)} IP`).join(" · ")}.
       ERA counts every run marked earned in the play-by-play over ${RB_INNINGS}-inning games. Everything comes from the GameChanger games imported for each season, so a season with fewer games imported will have smaller totals.</p>`}
@@ -381,6 +659,17 @@ function rbPrint() {
   win.onload = () => { win.focus(); win.print(); };
 }
 
+// Saves a "not the same player" call (or undoes one) on the newest Duncan season you can edit.
+function rbSetNotSame(key, apart) {
+  const seasons = rbSeasons().slice().reverse();
+  const home = seasons.map(s => state.opponents[s.id]).find(o => o && oppCanEdit(o));
+  if (!home) { alert("You need edit access to a Duncan season to change this."); return; }
+  seasons.forEach(s => { const o = state.opponents[s.id]; if (o && o.rbNotSame && oppCanEdit(o)) o.rbNotSame = o.rbNotSame.filter(k => k.toLowerCase() !== key.toLowerCase()); });
+  if (apart) home.rbNotSame = (home.rbNotSame || []).concat(key);
+  persist();
+  rbRender();
+}
+
 (function rbWire() {
   const holder = document.getElementById("recordBookHolder");
   if (!holder) return;
@@ -391,10 +680,15 @@ function rbPrint() {
       if (t.checked) rbPicked.add(t.dataset.rbSeason); else rbPicked.delete(t.dataset.rbSeason);
       rbRender();
     } else if (t.id === "rbTopCat") { rbTopCat = t.value; rbRender(); }
+    else if (t.id === "rbCareerKind") { rbCareerKind = t.value; rbCareerAll = false; rbRender(); }
+    else if (t.id === "rbCareerSort") { rbCareerSort[rbCareerKind] = t.value; rbRender(); }
   });
   holder.addEventListener("click", e => {
     const b = e.target.closest("[data-rb-all]");
     if (b) { rbPicked = b.dataset.rbAll === "1" ? new Set(rbSeasons().map(s => s.id)) : new Set(); rbRender(); return; }
+    if (e.target.closest("#rbCareerMore")) { rbCareerAll = !rbCareerAll; rbRender(); return; }
+    const ns = e.target.closest("[data-rb-notsame], [data-rb-same]");
+    if (ns) { rbSetNotSame(ns.dataset.rbNotsame || ns.dataset.rbSame, !!ns.dataset.rbNotsame); return; }
     if (e.target.closest("#btnRbPrint")) rbPrint();
     if (e.target.closest("#btnRbPublish")) rbPublish();
   });
