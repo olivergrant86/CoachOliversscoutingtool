@@ -227,6 +227,148 @@ function singleHtml(d, picked, esc, C) {
 }
 
 
+// ---------- Player card (the same code runs in the coaches' app and on both websites) ----------
+// From Player Search: draws a 1080x1350 picture (the size Instagram and phones like) with the
+// player's best all-time ranks, then offers Share (phones) and Save image.
+const PC_CSS = `.pc-make{display:inline-flex;align-items:center;gap:8px;margin:10px 0 4px;padding:10px 16px;border-radius:999px;border:0;background:#c8102e;color:#fff;font:700 16px/1.1 system-ui,sans-serif;cursor:pointer;min-height:44px}
+.pc-make:focus-visible{outline:3px solid #141414;outline-offset:2px}
+.pc-make svg{width:20px;height:20px}
+.rbc-modal{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;display:flex;align-items:center;justify-content:center;padding:12px}
+.rbc-box{background:#fff;color:#141414;border-radius:16px;padding:14px;width:100%;max-width:440px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.rbc-box img{width:100%;height:auto;border-radius:10px;display:block;-webkit-touch-callout:default}
+.rbc-acts{display:flex;gap:8px;flex-wrap:wrap}
+.rbc-acts>*{flex:1 1 30%;display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:10px 12px;border-radius:12px;font:700 16px/1.1 system-ui,sans-serif;text-decoration:none;cursor:pointer;border:2px solid #141414;background:#fff;color:#141414;box-sizing:border-box}
+.rbc-acts>.rbc-main{background:#c8102e;border-color:#c8102e;color:#fff}
+.rbc-note{margin:0;font:400 14px/1.4 system-ui,sans-serif;color:#555}
+.rbc-wait{margin:20px 0;text-align:center;font:600 16px system-ui,sans-serif}`;
+const PC_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12M7 8l5-5 5 5"/></svg>`;
+const PC_TOTALS = { Hitting: ["AVG", "OPS", "H", "HR", "RBI", "SB"], Pitching: ["ERA", "K", "IP", "WHIP"] };
+
+// The tiles: the stats where the player ranks best all-time (career or a single season), then
+// plain career numbers to fill out the card.
+function pcPicks(d, p) {
+  const minS = (d.career && d.career.minSeasons) || 2, lines = [];
+  (d.players || []).forEach(x => x.lines.forEach(l => lines.push(l)));
+  const one = p.lines.length === 1, out = [];
+  d.cats.forEach(cat => {
+    const k = cat.group === "Hitting" ? "b" : "p", ck = k === "b" ? "cb" : "cp";
+    const mine = p.lines.filter(l => psCounts(l[k], cat));
+    let best = null;
+    if (mine.length) {
+      const b = mine.reduce((a, c) => (cat.hi ? c[k][cat.key] > a[k][cat.key] : c[k][cat.key] < a[k][cat.key]) ? c : a);
+      const r = psRank(lines.filter(l => psCounts(l[k], cat)).map(l => l[k][cat.key]), b[k][cat.key], cat.hi);
+      best = { cat, v: psFmt(cat.fmt, b[k][cat.key], b[k]), r, sub: `${b.s} season` };
+    }
+    const mc = p[ck];
+    let car = null;
+    if (mc && mc.n >= minS && psCounts(mc, cat)) {
+      const r = psRank((d.players || []).map(x => x[ck]).filter(x => x && x.n >= minS && psCounts(x, cat)).map(x => x[cat.key]), mc[cat.key], cat.hi);
+      car = { cat, v: psFmt(cat.fmt, mc[cat.key], mc), r, sub: "career" };
+    }
+    const pick = car && (!best || car.r.rank <= best.r.rank) ? car : best;
+    if (pick && pick.r.rank <= 10) out.push(pick);
+  });
+  out.sort((a, b) => a.r.rank - b.r.rank || (a.sub === "career" ? -1 : 1));
+  const tiles = out.slice(0, 6);
+  ["Hitting", "Pitching"].forEach(g => PC_TOTALS[g].forEach(key => {
+    if (tiles.length >= 6 || tiles.some(t => t.cat.key === key && t.cat.group === g)) return;
+    const cat = d.cats.find(c => c.key === key && c.group === g), k = g === "Hitting" ? "b" : "p", ck = k === "b" ? "cb" : "cp";
+    if (!cat) return;
+    const row = p[ck] || (one && p.lines[0][k]);
+    if (!row || row[key] == null || !isFinite(row[key]) || (cat.rate && !row.q) || (cat.hi && !cat.rate && row[key] <= 0)) return;
+    tiles.push({ cat, v: psFmt(cat.fmt, row[key], row), r: null, sub: one ? `${p.lines[0].s} season` : "career" });
+  }));
+  return tiles;
+}
+
+const pcLoadImg = src => new Promise(res => { if (!src) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+function pcRound(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+async function pcDraw(d, p, opt) {
+  const red = "#c8102e", dark = "#141414", W = 1080, H = 1350;
+  try { await Promise.all(['800 100px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 30px "Barlow"'].map(f => document.fonts.load(f))); } catch (e) {}
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  const C = (w, sz) => `${w} ${sz}px "Barlow Condensed", "Arial Narrow", sans-serif`, B = (w, sz) => `${w} ${sz}px Barlow, system-ui, sans-serif`;
+  const fit = (txt, w, sz, max) => { let n = sz; g.font = C(w, n); while (n > 20 && g.measureText(txt).width > max) { n -= 2; g.font = C(w, n); } return n; };
+  // background and red banner
+  g.fillStyle = dark; g.fillRect(0, 0, W, H);
+  g.fillStyle = red; g.beginPath(); g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W, 330); g.lineTo(0, 410); g.closePath(); g.fill();
+  g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, 410); g.lineTo(W, 330); g.lineTo(W, 342); g.lineTo(0, 422); g.closePath(); g.fill();
+  const logo = await pcLoadImg(opt.logo);
+  if (logo) { const h = 620, w = h * logo.width / logo.height; g.globalAlpha = 0.07; g.drawImage(logo, W - w + 120, H - h - 60, w, h); g.globalAlpha = 1; }
+  // header: logo on a white badge, school, name, seasons
+  let x0 = 64;
+  if (logo) {
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(160, 180, 112, 0, Math.PI * 2); g.fill();
+    const h = 170, w = h * logo.width / logo.height; g.drawImage(logo, 160 - w / 2, 180 - h / 2, w, h); x0 = 310;
+  }
+  g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  g.font = C(700, 38); g.globalAlpha = 0.92; g.fillText("DUNCAN DEMONS BASEBALL", x0, 112); g.globalAlpha = 1;
+  const name = (p.name || "").toUpperCase(), nm = fit(name, 800, 124, W - x0 - 56);
+  g.fillText(name, x0, 112 + nm * 0.95);
+  const ys = p.lines.map(l => l.s), span = ys.length > 1 ? `${ys[0]}–${ys[ys.length - 1]}` : ys[0] || "";
+  g.font = C(700, 36); g.globalAlpha = 0.92; g.fillText(`${span} · RECORD BOOK`, x0, 112 + nm * 0.95 + 52); g.globalAlpha = 1;
+  // tiles
+  const tiles = pcPicks(d, p), ranked = tiles.some(t => t.r);
+  g.fillStyle = "rgba(255,255,255,.72)"; g.font = C(700, 34);
+  g.fillText(ranked ? "ALL-TIME DUNCAN RANKS" : p.lines.length > 1 ? "CAREER NUMBERS" : "SEASON NUMBERS", 64, 486);
+  const gap = 22, colW = (W - 128 - gap) / 2, tileH = 192;
+  tiles.forEach((t, i) => {
+    const x = 64 + (i % 2) * (colW + gap), y = 512 + Math.floor(i / 2) * (tileH + gap);
+    g.fillStyle = "rgba(255,255,255,0.08)"; pcRound(g, x, y, colW, tileH, 24); g.fill();
+    g.fillStyle = red; pcRound(g, x, y, 12, tileH, 6); g.fill();
+    g.fillStyle = "rgba(255,255,255,.78)"; const ls = fit(t.cat.label.toUpperCase(), 700, 32, colW - 70); g.font = C(700, ls); g.fillText(t.cat.label.toUpperCase(), x + 38, y + 52);
+    g.fillStyle = "#fff"; const vs = fit(t.v, 800, 100, colW * 0.5); g.fillText(t.v, x + 38, y + 62 + vs * 0.82);
+    g.textAlign = "left";
+    if (t.r) {
+      const txt = `${t.r.tied ? "T-" : "#"}${t.r.rank}`; g.font = C(800, 56); const bw = g.measureText(txt).width + 36;
+      g.fillStyle = t.r.rank === 1 ? "#f2c94c" : red; pcRound(g, x + colW - bw - 22, y + 74, bw, 74, 37); g.fill();
+      g.fillStyle = t.r.rank === 1 ? dark : "#fff"; g.textAlign = "center"; g.fillText(txt, x + colW - 22 - bw / 2, y + 131); g.textAlign = "left";
+    }
+    g.fillStyle = "rgba(255,255,255,.7)"; g.font = B(600, 27);
+    g.fillText(t.r ? `${t.sub === "career" ? "Career" : t.sub}, out of ${t.r.of}` : t.sub[0].toUpperCase() + t.sub.slice(1), x + 38, y + tileH - 24);
+  });
+  // career line
+  const rows = Math.ceil(tiles.length / 2), ly = rows ? 512 + rows * (tileH + gap) + 24 : 540;
+  const line = (row, parts) => parts.filter(([k]) => row[k] != null && isFinite(row[k])).map(([k, f, l]) => `${psFmt(f, row[k], row)} ${l}`).join("  ·  ");
+  const cb = p.cb || (p.lines.length === 1 && p.lines[0].b), cp = p.cp || (p.lines.length === 1 && p.lines[0].p);
+  const ll = [];
+  if (cb && (cb.PA >= 10 || (cb.PA && !(cp && cp.outs >= 3)))) ll.push("BATTING  " + line(cb, [["G", "", "G"], ["H", "", "H"], ["HR", "", "HR"], ["RBI", "", "RBI"], ["R", "", "R"], ["SB", "", "SB"]]));
+  if (cp && cp.outs >= 3) ll.push("PITCHING  " + line(cp, [["G", "", "G"], ["IP", "ip", "IP"], ["K", "", "K"], ["ERA", "2", "ERA"]]));
+  g.fillStyle = "rgba(255,255,255,.85)";
+  ll.slice(0, Math.max(0, Math.floor((H - 76 - ly) / 46))).forEach((t, i) => { let n = 32; g.font = B(600, n); while (n > 18 && g.measureText(t).width > W - 128) { n -= 1; g.font = B(600, n); } g.fillText(t, 64, ly + 20 + i * 46); });
+  // footer
+  g.fillStyle = red; g.fillRect(0, H - 76, W, 76);
+  g.fillStyle = "#fff"; g.font = C(700, 34); g.textAlign = "center";
+  g.fillText("DUNCANBASEBALLRECORDBOOK.VERCEL.APP", W / 2, H - 27); g.textAlign = "left";
+  return cv;
+}
+
+async function pcOpen(d, p, opt) {
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const wrap = document.createElement("div"); wrap.className = "rbc-modal"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", `${p.name} player card`);
+  wrap.innerHTML = `<style>${PC_CSS}</style><div class="rbc-box"><p class="rbc-wait">Making the card…</p></div>`;
+  document.body.appendChild(wrap);
+  let url = "";
+  const close = () => { wrap.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  wrap.onclick = e => { if (e.target === wrap) close(); };
+  const cv = await pcDraw(d, p, opt);
+  const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+  const fname = `${p.name.replace(/[^\w -]/g, "")} Duncan player card.png`;
+  const file = new File([blob], fname, { type: "image/png" });
+  url = URL.createObjectURL(blob);
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  wrap.querySelector(".rbc-box").innerHTML = `<img src="${url}" alt="${esc(p.name)} player card">
+    <div class="rbc-acts">${canShare ? `<button type="button" class="rbc-main" data-pc="share">Share</button>` : ""}<a class="${canShare ? "" : "rbc-main"}" href="${url}" download="${esc(fname)}">Save image</a><button type="button" data-pc="close">Close</button></div>
+    <p class="rbc-note">${canShare ? "Share sends it to Messages, Instagram, Snapchat, X and more. You can also press and hold the picture to save it to your photos." : "Tap Save image to download it. On a phone you can also press and hold the picture to save it to your photos."}</p>`;
+  wrap.querySelector('[data-pc="close"]').onclick = close;
+  const sh = wrap.querySelector('[data-pc="share"]');
+  if (sh) sh.onclick = () => navigator.share({ files: [file], title: `${p.name} — Duncan Baseball Record Book` }).catch(() => {});
+}
+// ---------- end player card ----------
 // ---------- Phone layout (the same code runs in the coaches' app and on both websites) ----------
 // On narrow screens the record tables turn into stacked cards; computers keep the tables.
 //   mc-rec  : Category | Player | Value | Season   -> one card per stat
@@ -463,6 +605,7 @@ function psCard(d, p, esc, C) {
   const alt = (p.alt || []).length ? ` <span class="${C.dim}">(also listed as ${p.alt.map(esc).join(", ")})</span>` : "";
   return `<div class="${C.card}">
     <div class="${C.pname}">${esc(p.name)}${alt}</div><div class="${C.dim}">Seasons: ${esc(p.yrs)}</div>
+    <button type="button" class="pc-make" data-pc-name="${esc(p.name)}">${PC_ICON} Make player card</button>
     <p class="${C.dim}" style="margin:8px 0 6px">Ranks are all-time: #1 is the best ever, “T-” means tied.</p>
     <div class="${C.scroll} mc-wrap"><table class="${C.tbl} mc-ps" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${lineTable("b", d.career.hitCols, "Hitting by season")}${lineTable("p", d.career.pitCols, "Pitching by season")}
@@ -479,7 +622,7 @@ function psResults(d, esc, C) {
   return pick || m.map(p => psCard(d, p, esc, C)).join("");
 }
 function psShell(d, esc, C) {
-  return `<p class="${C.dim}" style="margin-top:0">Find a player and see where he ranks all-time — his best single season and his career — in every stat.</p>
+  return `<style>${PC_CSS}</style><p class="${C.dim}" style="margin-top:0">Find a player and see where he ranks all-time — his best single season and his career — in every stat.</p>
     <input id="ps-q" class="${C.input}" type="search" placeholder="Last name, e.g. Rother" autocomplete="off" autocapitalize="words" value="${esc(psView.q)}" aria-label="Search for a player">
     <div id="ps-results">${psResults(d, esc, C)}</div>`;
 }
@@ -488,10 +631,13 @@ function psWire(root, d, esc, C) {
   if (!input || !out) return;
   const show = () => { out.innerHTML = psResults(d, esc, C); };
   input.oninput = () => { psView.q = input.value; show(); };
-  out.onclick = e => { const b = e.target.closest("[data-ps-name]"); if (!b) return; psView.q = b.dataset.psName; input.value = psView.q; show(); };
+  out.onclick = e => {
+    const c = e.target.closest("[data-pc-name]");
+    if (c) { const p = (d.players || []).find(x => x.name === c.dataset.pcName); if (p) pcOpen(d, p, { logo: C.logo }); return; }
+    const b = e.target.closest("[data-ps-name]"); if (!b) return; psView.q = b.dataset.psName; input.value = psView.q; show(); };
 }
 
-const PS_C = { rank: "rk-b", top: "rk-top", of: "rk-of", grp: "grp", cat: "cat", dim: "dim", yr: "yr-pill", left: "left", scroll: "scroll", tbl: "lead", ltbl: "",
+const PS_C = { logo: "img/devil-card.png", rank: "rk-b", top: "rk-top", of: "rk-of", grp: "grp", cat: "cat", dim: "dim", yr: "yr-pill", left: "left", scroll: "scroll", tbl: "lead", ltbl: "",
   h4: "h4", card: "card pcard", pname: "pname", msg: "msg", picks: "picks", pick: "chip", input: "search" };
 const LD_C = { pick: "chip", box: "card", yr: "yr-pill", hint: "hint" };
 const TABS = [["single", "Single Season Records"], ["career", "Career Records"], ["search", "Player Search"]];
