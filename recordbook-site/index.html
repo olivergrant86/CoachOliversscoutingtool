@@ -234,11 +234,11 @@ function singleHtml(d, picked, esc, C) {
 
 
 // ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
-// Two easy-to-read views in place of one giant grid:
+// Two easy-to-read views in place of one giant grid (By stat shows first):
 //   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
 //   By stat   — pick a stat: who led it each season, newest first, ★ on the best of them.
 // d = { cats: [{key,label,group,hi}], leaders: {key: {season: {names, value, v}}} }; seasons = labels.
-const ldView = { mode: "season", season: null, stat: null };
+const ldView = { mode: "stat", season: null, stat: null };
 const LD_CSS = `.ld-modes{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
 .ld-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
 .ld-nav select{font:inherit;font-weight:700;padding:8px 10px;border-radius:10px;min-width:9em}
@@ -263,7 +263,7 @@ function ldHtml(d, seasons, esc, C) {
   if (!seasons.includes(ldView.season)) ldView.season = seasons[seasons.length - 1];
   const cats = d.cats || [];
   if (!cats.some(c => c.key === ldView.stat)) ldView.stat = (cats.find(c => c.key === "AVG") || cats[0] || {}).key;
-  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["season", "By season"], ["stat", "By stat"]].map(([k, l]) =>
+  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["stat", "By stat"], ["season", "By season"]].map(([k, l]) =>
     `<button type="button" class="${C.pick}${ldView.mode === k ? " on" : ""}" aria-pressed="${ldView.mode === k}" data-ld-mode="${k}">${l}</button>`).join("")}</div>`;
   const row = (k, ld, best) => ld
     ? `<tr class="${best ? "ld-best" : ""}"><td class="ld-k">${k}</td><td class="ld-n">${best ? `<span class="ld-star" aria-label="best">★</span>` : ""}${ld.names.map(esc).join(" / ")}</td><td class="ld-v">${esc(ld.value)}</td></tr>`
@@ -456,12 +456,12 @@ function render(rb) {
     }).join("");
 
     body = `
+      ${singleHtml(d, picked, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", scroll: "scroll", tbl: "lead", yr: "yr-pill" })}
       <h2>Records at a glance</h2>
       <p class="hint">The best single season in ${picked.length === all.length ? "every season on record" : "the seasons picked"}.</p>
       <div class="cards">${cards}</div>
       <h2>Season leaders</h2>
       ${ldHtml(d, picked, esc, LD_C)}
-      ${singleHtml(d, picked, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", scroll: "scroll", tbl: "lead", yr: "yr-pill" })}
       <h2>Top 10 single seasons</h2>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Stat
         <select id="cat">${["Hitting", "Pitching"].map(g => `<optgroup label="${g}">${d.cats.filter(c => c.group === g).map(c => `<option value="${esc(c.key)}"${c.key === cat.key ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</optgroup>`).join("")}</select></label></div>

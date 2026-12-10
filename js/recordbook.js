@@ -410,11 +410,11 @@ function rbCareerHtml(car, picked) {
 
 
 // ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
-// Two easy-to-read views in place of one giant grid:
+// Two easy-to-read views in place of one giant grid (By stat shows first):
 //   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
 //   By stat   — pick a stat: who led it each season, newest first, ★ on the best of them.
 // d = { cats: [{key,label,group,hi}], leaders: {key: {season: {names, value, v}}} }; seasons = labels.
-const ldView = { mode: "season", season: null, stat: null };
+const ldView = { mode: "stat", season: null, stat: null };
 const LD_CSS = `.ld-modes{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
 .ld-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
 .ld-nav select{font:inherit;font-weight:700;padding:8px 10px;border-radius:10px;min-width:9em}
@@ -439,7 +439,7 @@ function ldHtml(d, seasons, esc, C) {
   if (!seasons.includes(ldView.season)) ldView.season = seasons[seasons.length - 1];
   const cats = d.cats || [];
   if (!cats.some(c => c.key === ldView.stat)) ldView.stat = (cats.find(c => c.key === "AVG") || cats[0] || {}).key;
-  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["season", "By season"], ["stat", "By stat"]].map(([k, l]) =>
+  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["stat", "By stat"], ["season", "By season"]].map(([k, l]) =>
     `<button type="button" class="${C.pick}${ldView.mode === k ? " on" : ""}" aria-pressed="${ldView.mode === k}" data-ld-mode="${k}">${l}</button>`).join("")}</div>`;
   const row = (k, ld, best) => ld
     ? `<tr class="${best ? "ld-best" : ""}"><td class="ld-k">${k}</td><td class="ld-n">${best ? `<span class="ld-star" aria-label="best">★</span>` : ""}${ld.names.map(esc).join(" / ")}</td><td class="ld-v">${esc(ld.value)}</td></tr>`
@@ -859,9 +859,9 @@ function rbRender() {
       `<button type="button" role="tab" class="rb-tab${rbTab === k ? " on" : ""}" aria-selected="${rbTab === k}" data-rb-tab="${k}">${l}</button>`).join("")}</div>
     ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : rbTab === "career" ? rbCareerHtml(rbCareer(stats, picked), picked)
       : rbTab === "search" ? `<div class="rb-section"><h3>Player search</h3>${psShell(rbSnapshot(stats, picked), rbEsc, RB_PS_C)}</div>` : `
+    <div class="rb-section"><h3>Single-season records</h3><p class="rb-sub">The best single season in each stat${picked.length > 1 ? ` across ${rbEsc(range)}` : ""}.</p>${rbSingleHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Season leaders</h3>
       ${ldHtml(rbLeadersData(stats, picked), picked.map(s => s.label), rbEsc, RB_LD_C)}</div>
-    <div class="rb-section"><h3>Single-season records</h3><p class="rb-sub">The best single season in each stat${picked.length > 1 ? ` across ${rbEsc(range)}` : ""}.</p>${rbSingleHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Top 10 single seasons</h3><p class="rb-sub">Every player-season from ${rbEsc(range)}, best first.</p>${rbTopHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Team seasons</h3>${rbTeamHtml(stats, picked)}</div>
     <p class="rb-note">Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game — ${picked.map(s => `${rbEsc(s.label)}: ${stats[s.id].qualPA} PA / ${Math.round(stats[s.id].qualOuts / 3)} IP`).join(" · ")}.
