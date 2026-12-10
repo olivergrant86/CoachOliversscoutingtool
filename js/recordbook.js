@@ -20,6 +20,9 @@ const RB_US = /duncan|demons/i;
 
 let rbPicked = null;        // Set of season ids picked; null = not chosen yet (all)
 let rbTopCat = "OPS";       // the Top 10 table's stat
+let rbTab = "single";       // "single" | "career" | "search"
+const RB_PS_C = { rank: "rb-rk", top: "rb-rk-top", of: "rb-of", grp: "rb-group", cat: "rb-cat", dim: "rb-dim", yr: "rb-yr", left: "", scroll: "rb-scroll",
+  tbl: "rb-tbl", ltbl: "rb-tbl", h4: "rb-h4", card: "rb-section", pname: "rb-pname", msg: "rb-sub", picks: "rb-picks", pick: "rb-chip", input: "rb-input" };
 
 function rbEsc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -299,6 +302,7 @@ function rbCareer(stats, picked) {
       }));
       const h = hitters[hitters.length - 1];
       h.OPS = h.OBP != null && h.SLG != null ? h.OBP + h.SLG : null;
+      p.bat = h;
     }
     const q = p.entries.map(x => x.pit).filter(Boolean);
     if (q.length) {
@@ -310,12 +314,13 @@ function rbCareer(stats, picked) {
         K7: ip ? t.K / ip * RB_INNINGS : null, BB7: ip ? (t.BB + t.HBP) / ip * RB_INNINGS : null,
         OAVG: ab > 0 ? t.H / ab : null, STRK: t.P ? t.S / t.P * 100 : null,
       }));
+      p.pit = pitchers[pitchers.length - 1];
     }
   });
   // Career rate stats need a full qualifying season's worth (the biggest of the seasons picked).
   const minPA = Math.max(0, ...picked.map(s => stats[s.id].qualPA));
   const minOuts = Math.max(0, ...picked.map(s => stats[s.id].qualOuts));
-  return { hitters, pitchers, merges, unsure, minPA, minOuts, players: people.length };
+  return { hitters, pitchers, merges, unsure, minPA, minOuts, players: people.length, people };
 }
 
 // Players who can lead a career category: RB_CAREER_MIN_SEASONS seasons, and rate stats need minPA / minOuts.
@@ -403,6 +408,113 @@ function rbCareerHtml(car, picked) {
       ${mergeList}${apartList}${unsure}</div>`;
 }
 
+
+// ---------- Player Search (the same code runs in the coaches' app and on both websites) ----------
+// Type part of a name; each matching player gets a card: for every stat, his best single season with
+// its all-time single-season rank, and his career total with its all-time career rank.
+// Ranks: 1 + the number of player-seasons (or careers) that are strictly better, so ties share a rank.
+const psView = { q: "" };
+function psNorm(s) { return String(s || "").toLowerCase().replace(/[.'’`]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
+function psFmt(code, v, row) {
+  if (code === "ip") return row && row.outs != null ? `${Math.floor(row.outs / 3)}.${row.outs % 3}` : (v == null ? "—" : Number(v).toFixed(1));
+  if (v == null || !isFinite(v)) return "—";
+  if (code === "3") return v.toFixed(3).replace(/^0/, "");
+  if (code === "2") return v.toFixed(2);
+  if (code === "1") return v.toFixed(1);
+  if (code === "pct") return Math.round(v) + "%";
+  return String(Math.round(v));
+}
+// Can this line/career be ranked in this stat? Rates need to qualify; a counting stat of 0 isn't ranked.
+function psCounts(row, cat) {
+  if (!row || row[cat.key] == null || !isFinite(row[cat.key])) return false;
+  if (cat.rate) return !!row.q;
+  return !(cat.hi && row[cat.key] <= 0);
+}
+function psRank(values, v, hi) {
+  let better = 0, same = 0;
+  values.forEach(x => { if (Math.abs(x - v) < 1e-9) same++; else if (hi ? x > v : x < v) better++; });
+  return { rank: better + 1, tied: same > 1, of: values.length };
+}
+function psMatches(d, q) {
+  const n = psNorm(q);
+  if (n.length < 2) return [];
+  const words = n.split(" ");
+  const hit = p => [p.name].concat(p.alt || []).some(name => { const w = psNorm(name); return words.every(x => w.split(" ").some(t => t.startsWith(x)) || w.includes(x)); });
+  const last = p => psNorm(p.name).split(" ").slice(-1)[0];
+  return (d.players || []).filter(hit).sort((a, b) => (last(b).startsWith(words[0]) - last(a).startsWith(words[0])) || a.name.localeCompare(b.name));
+}
+function psCard(d, p, esc, C) {
+  const minS = (d.career && d.career.minSeasons) || 2;
+  const lines = [];
+  (d.players || []).forEach(x => x.lines.forEach(l => lines.push(l)));
+  const badge = r => `<span class="${C.rank}${r.rank <= 10 ? " " + C.top : ""}">${r.tied ? "T-" : "#"}${r.rank}</span><span class="${C.of}"> of ${r.of}</span>`;
+  let group = "", rows = "";
+  d.cats.forEach(cat => {
+    const k = cat.group === "Hitting" ? "b" : "p", ck = k === "b" ? "cb" : "cp";
+    if (!p.lines.some(l => l[k])) return; // never batted / never pitched
+    if (cat.group !== group) { group = cat.group; rows += `<tr class="${C.grp}"><td class="${C.cat}">${esc(group)}</td><td colspan="2"></td></tr>`; }
+    // best single season
+    let one = `<span class="${C.dim}">—</span>`;
+    const mine = p.lines.filter(l => psCounts(l[k], cat));
+    if (mine.length) {
+      const best = mine.reduce((a, b) => (cat.hi ? b[k][cat.key] > a[k][cat.key] : b[k][cat.key] < a[k][cat.key]) ? b : a);
+      const pool = lines.filter(l => psCounts(l[k], cat)).map(l => l[k][cat.key]);
+      one = `<b>${psFmt(cat.fmt, best[k][cat.key], best[k])}</b> ${badge(psRank(pool, best[k][cat.key], cat.hi))}<div><span class="${C.yr}">${esc(best.s)}</span></div>`;
+    } else if (cat.rate && p.lines.some(l => l[k] && l[k][cat.key] != null)) one = `<span class="${C.dim}">not enough ${k === "b" ? "PA" : "innings"}</span>`;
+    // career
+    let car = `<span class="${C.dim}">—</span>`;
+    const mc = p[ck];
+    if (mc && mc[cat.key] != null) {
+      const val = `<b>${psFmt(cat.fmt, mc[cat.key], mc)}</b>`;
+      if (mc.n < minS) car = `${val} <span class="${C.dim}">needs ${minS} seasons to rank</span>`;
+      else if (!psCounts(mc, cat)) car = `${val} <span class="${C.dim}">${cat.rate ? `not enough ${k === "b" ? "PA" : "innings"}` : ""}</span>`;
+      else {
+        const pool = (d.players || []).map(x => x[ck]).filter(x => x && x.n >= minS && psCounts(x, cat)).map(x => x[cat.key]);
+        car = `${val} ${badge(psRank(pool, mc[cat.key], cat.hi))}`;
+      }
+    }
+    rows += `<tr><td class="${C.cat}">${esc(cat.label)}</td><td class="${C.left}">${one}</td><td class="${C.left}">${car}</td></tr>`;
+  });
+  // season-by-season lines
+  const lineTable = (k, cols, title) => {
+    const ls = p.lines.filter(l => l[k]);
+    if (!ls.length) return "";
+    const ck = k === "b" ? "cb" : "cp";
+    const tr = (label, row) => `<tr><td class="${C.left}"><b>${esc(label)}</b></td>${cols.map(c => `<td>${psFmt(c.fmt, row[c.key], row)}</td>`).join("")}</tr>`;
+    return `<h4 class="${C.h4}">${title}</h4><div class="${C.scroll}"><table class="${C.ltbl || ""}" style="min-width:${120 + cols.length * 56}px"><thead><tr><th class="${C.left}">Season</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>
+      <tbody>${ls.map(l => tr(l.s, l[k])).join("")}${ls.length > 1 && p[ck] ? tr("Career", p[ck]) : ""}</tbody></table></div>`;
+  };
+  const alt = (p.alt || []).length ? ` <span class="${C.dim}">(also listed as ${p.alt.map(esc).join(", ")})</span>` : "";
+  return `<div class="${C.card}">
+    <div class="${C.pname}">${esc(p.name)}${alt}</div><div class="${C.dim}">Seasons: ${esc(p.yrs)}</div>
+    <p class="${C.dim}" style="margin:8px 0 6px">Ranks are all-time: #1 is the best ever, “T-” means tied.</p>
+    <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${lineTable("b", d.career.hitCols, "Hitting by season")}${lineTable("p", d.career.pitCols, "Pitching by season")}
+  </div>`;
+}
+function psResults(d, esc, C) {
+  const q = psView.q;
+  if (psNorm(q).length < 2) return `<p class="${C.dim}">Type at least two letters of a first or last name. ${(d.players || []).length} players in the record book.</p>`;
+  let m = psMatches(d, q);
+  const exact = m.filter(p => psNorm(p.name) === psNorm(q));
+  if (exact.length) m = exact;
+  if (!m.length) return `<div class="${C.msg}">No player found for “${esc(q)}”. Try just the last name, or part of it.</div>`;
+  const pick = m.length > 3 ? `<p class="${C.dim}">${m.length} players match — tap one:</p><div class="${C.picks}">${m.map(p => `<button type="button" class="${C.pick}" data-ps-name="${esc(p.name)}">${esc(p.name)} <small>${esc(p.yrs)}</small></button>`).join("")}</div>` : "";
+  return pick || m.map(p => psCard(d, p, esc, C)).join("");
+}
+function psShell(d, esc, C) {
+  return `<p class="${C.dim}" style="margin-top:0">Find a player and see where he ranks all-time — his best single season and his career — in every stat.</p>
+    <input id="ps-q" class="${C.input}" type="search" placeholder="Last name, e.g. Rother" autocomplete="off" autocapitalize="words" value="${esc(psView.q)}" aria-label="Search for a player">
+    <div id="ps-results">${psResults(d, esc, C)}</div>`;
+}
+function psWire(root, d, esc, C) {
+  const input = root.querySelector("#ps-q"), out = root.querySelector("#ps-results");
+  if (!input || !out) return;
+  const show = () => { out.innerHTML = psResults(d, esc, C); };
+  input.oninput = () => { psView.q = input.value; show(); };
+  out.onclick = e => { const b = e.target.closest("[data-ps-name]"); if (!b) return; psView.q = b.dataset.psName; input.value = psView.q; show(); };
+}
+
 /* ===================== page ===================== */
 
 const RB_CSS = `
@@ -440,6 +552,18 @@ const RB_CSS = `
 .rb-note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;}
 .rb-num{text-align:right !important;font-variant-numeric:tabular-nums;}
 .rb-team-best{font-weight:800;color:#8a2820;}
+.rb-tabs{display:flex;gap:6px;margin:12px 0 4px;border-bottom:2px solid var(--border);flex-wrap:wrap;}
+.rb-tab{border:0;background:none;padding:10px 14px;font-weight:800;font-size:15px;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer;min-height:44px;}
+.rb-tab.on{color:#8a2820;border-bottom-color:#b3352c;}
+.rb-input{width:100%;max-width:420px;font-size:17px;padding:10px 12px;border:2px solid var(--border);border-radius:10px;margin:4px 0 12px;}
+.rb-pname{font-size:22px;font-weight:800;}
+.rb-dim{color:var(--muted);font-size:13px;}
+.rb-rk{display:inline-block;font-weight:800;font-size:12px;padding:1px 7px;border-radius:999px;background:#e6eaee;color:#1c2733;margin-left:4px;}
+.rb-rk-top{background:#b3352c;color:#fff;}
+.rb-of{font-size:11px;color:var(--muted);}
+.rb-h4{margin:14px 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;}
+.rb-picks{display:flex;flex-wrap:wrap;gap:8px;}
+.rb-picks small{font-weight:500;color:var(--muted);}
 .rb-merge{margin:4px 0 0;padding-left:18px;font-size:14px;line-height:1.5;}
 .rb-merge li{margin:4px 0;}
 .rb-merge .btn{margin-left:6px;}
@@ -543,7 +667,8 @@ function rbTeamHtml(stats, picked) {
 // top 10 come with the raw number too, so the team site can pick the best of whichever seasons a
 // player ticks there.
 function rbSnapshot(stats, picked) {
-  const cats = RB_CATS.map(c => ({ key: c[0], label: c[1], group: c[2] === "bat" ? "Hitting" : "Pitching", hi: c[3] }));
+  const fmtCode = c => c[0] === "IP" ? "ip" : c[5] === rb3 ? "3" : c[5] === rb2 ? "2" : c[5] === rb1 ? "1" : c[5] === rbPct ? "pct" : "i";
+  const cats = RB_CATS.map(c => ({ key: c[0], label: c[1], group: c[2] === "bat" ? "Hitting" : "Pitching", hi: c[3], rate: c[4], fmt: fmtCode(c) }));
   const leaders = {}, top = {};
   RB_CATS.forEach(cat => {
     leaders[cat[0]] = {};
@@ -590,9 +715,25 @@ function rbSnapshot(stats, picked) {
     hitters: pick(car.hitters, RB_CAREER_HIT_COLS, p => p.PA >= car.minPA),
     pitchers: pick(car.pitchers, RB_CAREER_PIT_COLS, p => p.outs >= car.minOuts),
   };
+  // Every player with each season's line and his career line, for the Player Search tab.
+  const r4 = v => v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000;
+  const keysOf = kind => [...new Set(RB_CATS.filter(c => c[2] === kind).map(c => c[0]).concat((kind === "bat" ? RB_CAREER_HIT_COLS : RB_CAREER_PIT_COLS).map(c => c[0])))];
+  const BK = keysOf("bat").concat("PA"), PK = keysOf("pit").concat("outs");
+  const nums = (row, keys, extra) => { const o = {}; keys.forEach(k => { o[k] = r4(row[k]); }); return Object.assign(o, extra); };
+  const players = car.people.map(p => ({
+    name: p.name, yrs: p.yrs,
+    alt: [...new Set(p.entries.map(e => e.name))].filter(n => n !== p.name),
+    lines: p.entries.map(e => ({
+      s: e.season.label,
+      b: e.bat ? nums(e.bat, BK, { q: e.bat.PA >= stats[e.season.id].qualPA }) : null,
+      p: e.pit ? nums(e.pit, PK, { q: e.pit.outs >= stats[e.season.id].qualOuts }) : null,
+    })),
+    cb: p.bat ? nums(p.bat, BK, { q: p.bat.PA >= car.minPA, n: p.bat.nSeasons }) : null,
+    cp: p.pit ? nums(p.pit, PK, { q: p.pit.outs >= car.minOuts, n: p.pit.nSeasons }) : null,
+  }));
   return {
-    version: 3,
-    career,
+    version: 4,
+    career, players,
     title: "Duncan Demons Baseball — Record Book",
     publishedAt: new Date().toISOString(),
     seasons: picked.map(s => ({ label: s.label, year: s.year, games: s.games, qualPA: stats[s.id].qualPA, qualIP: Math.round(stats[s.id].qualOuts / 3) })),
@@ -656,17 +797,23 @@ function rbRender() {
       </div></div>
     ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<p class="rb-sub rb-noprint" style="text-align:right;margin:-6px 0 6px;"><span id="rbPublishStatus">${rbEsc(rbPublishMsg || rbPublishedStatus())}</span> Publishing sends the seasons ticked below to duncanbaseball.vercel.app and duncanbaseballrecordbook.vercel.app.</p>` : ""}
     <div class="rb-chips">${chips}</div>
-    ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : `
+    <div class="rb-tabs rb-noprint" role="tablist">${[["single", "Single Season Records"], ["career", "Career Records"], ["search", "Player Search"]].map(([k, l]) =>
+      `<button type="button" role="tab" class="rb-tab${rbTab === k ? " on" : ""}" aria-selected="${rbTab === k}" data-rb-tab="${k}">${l}</button>`).join("")}</div>
+    ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : rbTab === "career" ? rbCareerHtml(rbCareer(stats, picked), picked)
+      : rbTab === "search" ? `<div class="rb-section"><h3>Player search</h3>${psShell(rbSnapshot(stats, picked), rbEsc, RB_PS_C)}</div>` : `
     <div class="rb-section"><h3>Category leaders${picked.length > 1 ? " — season by season" : ""}</h3>
       <p class="rb-sub">${rbEsc(range)}.${picked.length > 1 ? " ★ marks the best season among the ones picked." : ""}</p>
       ${rbLeadersHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Single-season records</h3><p class="rb-sub">The best single season in each stat${picked.length > 1 ? ` across ${rbEsc(range)}` : ""}.</p>${rbSingleHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Top 10 single seasons</h3><p class="rb-sub">Every player-season from ${rbEsc(range)}, best first.</p>${rbTopHtml(stats, picked)}</div>
-    ${rbCareerHtml(rbCareer(stats, picked), picked)}
     <div class="rb-section"><h3>Team seasons</h3>${rbTeamHtml(stats, picked)}</div>
     <p class="rb-note">Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game — ${picked.map(s => `${rbEsc(s.label)}: ${stats[s.id].qualPA} PA / ${Math.round(stats[s.id].qualOuts / 3)} IP`).join(" · ")}.
       ERA counts every run marked earned in the play-by-play over ${RB_INNINGS}-inning games. Everything comes from the GameChanger games imported for each season, so a season with fewer games imported will have smaller totals.</p>`}
   </div>`;
+  if (rbTab === "search" && picked.length) {
+    psWire(holder, rbSnapshot(stats, picked), rbEsc, RB_PS_C);
+    const q = holder.querySelector("#ps-q"); if (q && document.activeElement !== q && psView.q === "") q.focus({ preventScroll: true });
+  }
 }
 
 function rbPrint() {
@@ -708,6 +855,8 @@ function rbSetNotSame(key, apart) {
   holder.addEventListener("click", e => {
     const b = e.target.closest("[data-rb-all]");
     if (b) { rbPicked = b.dataset.rbAll === "1" ? new Set(rbSeasons().map(s => s.id)) : new Set(); rbRender(); return; }
+    const tabBtn = e.target.closest("[data-rb-tab]");
+    if (tabBtn) { rbTab = tabBtn.dataset.rbTab; rbRender(); return; }
     if (e.target.closest("#rbCareerMore")) { rbCareerAll = !rbCareerAll; rbRender(); return; }
     const ns = e.target.closest("[data-rb-notsame], [data-rb-same]");
     if (ns) { rbSetNotSame(ns.dataset.rbNotsame || ns.dataset.rbSame, !!ns.dataset.rbNotsame); return; }
