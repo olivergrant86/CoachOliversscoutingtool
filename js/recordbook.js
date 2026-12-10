@@ -665,6 +665,8 @@ table.mc-rec td,table.mc-top td,table.mc-ps td{display:block;padding:0 !importan
 table.mc-rec tr,table.mc-ps tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:12px 14px;margin:0 0 8px;border:1px solid var(--line,var(--border,rgba(128,128,128,.3)));border-radius:12px;background:var(--panel,rgba(128,128,128,.07))}
 table.mc-rec tr>td:nth-child(1){grid-column:1;grid-row:1;font-size:12px !important;font-weight:800 !important;text-transform:uppercase;letter-spacing:.06em;opacity:.7}
 table.mc-rec tr>td:nth-child(4){grid-column:2;grid-row:1;text-align:right;font-size:13px;opacity:.85}
+table.mc-rec tr{grid-template-columns:minmax(50%,1fr) minmax(0,auto)}
+table.mc-rec tr>td:nth-child(4){overflow-wrap:anywhere}
 table.mc-rec tr>td:nth-child(2){grid-column:1;grid-row:2;font-size:17px;font-weight:700;overflow-wrap:anywhere}
 table.mc-rec tr>td:nth-child(3){grid-column:2;grid-row:2;text-align:right;font-size:26px !important;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 table.mc-rec tr>td[colspan]{grid-column:1 / -1;grid-row:2}
