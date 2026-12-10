@@ -293,7 +293,7 @@ function mcTeamCards(d, picked, esc) {
 // ---------- Season picker (the same code runs in the coaches' app and on both websites) ----------
 // The season chips stay folded into one "Seasons: All (10)" button until someone opens it.
 let spOpen = false;
-const SP_CSS = `.sp{margin:4px 0 12px}
+const SEASON_PICK_CSS = `.sp{margin:4px 0 12px}
 .sp>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:800;padding:9px 16px;border-radius:999px;border:2px solid rgba(128,128,128,.45);min-height:44px;user-select:none}
 .sp>summary::-webkit-details-marker{display:none}
 .sp>summary::after{content:"▾";font-size:.9em;transition:transform .15s}
@@ -309,7 +309,7 @@ function spSummary(all, picked) {
 }
 // chips = the existing chip buttons/checkboxes; acts = optional extra buttons (All / None).
 function spHtml(all, picked, chips, esc, acts) {
-  return `<style>${SP_CSS}</style><details class="sp" data-sp${spOpen ? " open" : ""}><summary><span class="sp-lbl">Seasons:</span> ${esc(spSummary(all, picked))}</summary>
+  return `<style>${SEASON_PICK_CSS}</style><details class="sp" data-sp${spOpen ? " open" : ""}><summary><span class="sp-lbl">Seasons:</span> ${esc(spSummary(all, picked))}</summary>
     <div class="sp-in">${chips}${acts ? `<div class="sp-acts">${acts}</div>` : ""}</div></details>`;
 }
 function spWire(root) {
