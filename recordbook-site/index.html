@@ -171,7 +171,7 @@ function careerHtml(d, esc, C) {
   if (!c) return "";
   let group = "";
   const leadRows = d.cats.map(cat => {
-    const head = cat.group !== group ? (group = cat.group, `<tr class="${C.grp}"><td class="${C.cat}">${esc(cat.group)}</td><td colspan="3"></td></tr>`) : "";
+    const head = cat.group !== group ? (group = cat.group, `<tr class="${C.grp} mc-g"><td class="${C.cat}">${esc(cat.group)}</td><td colspan="3"></td></tr>`) : "";
     const x = c.leaders[cat.key];
     return head + `<tr><td class="${C.cat}">${esc(cat.label)}</td>` + (x
       ? `<td class="${C.left} ${C.n}">${x.names.map(esc).join(" / ")}</td><td class="${C.big}">${esc(x.value)}</td><td class="${C.left}">${esc(x.yrs || "")}</td>`
@@ -185,17 +185,17 @@ function careerHtml(d, esc, C) {
   rows.sort((a, b) => (col.hi ? b[col.key] - a[col.key] : a[col.key] - b[col.key]) || a.name.localeCompare(b.name));
   const shown = careerView.all ? rows : rows.slice(0, 25);
   const opts = cols.filter(x => x.key !== "G").map(x => `<option value="${esc(x.key)}"${x.key === col.key ? " selected" : ""}>${esc(x.name)}</option>`).join("");
-  const body = shown.map((r, i) => `<tr><td class="${C.rk}">${i + 1}</td><td class="${C.left} ${C.n}">${esc(r.name)}</td><td class="${C.left}" style="white-space:nowrap">${esc(r.yrs)}</td>` +
-    cols.map(x => `<td${x.key === col.key ? ` class="${C.big}"` : ""}>${careerFmt(x.fmt, r[x.key], r)}</td>`).join("") + `</tr>`).join("");
+  const body = shown.map((r, i) => `<tr><td class="${C.rk}">${i + 1}</td><td class="${C.left} ${C.n}">${esc(r.name)}</td><td class="mc-sc ${C.big}">${careerFmt(col.fmt, r[col.key], r)}</td><td class="${C.left}" style="white-space:nowrap">${esc(r.yrs)}</td>` +
+    cols.map(x => `<td${x.key === col.key ? ` class="${C.big} mc-so"` : ""}>${careerFmt(x.fmt, r[x.key], r)}</td>`).join("") + `</tr>`).join("");
   return `
       <${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Career leaders</${C.h}>
       <p class="hint">Each player’s seasons added together. To lead a category a player needs at least ${c.minSeasons || 2} seasons. Career averages and rates (AVG, OPS, ERA…) need ${c.minPA} plate appearances or ${c.minIP} innings.</p>
-      <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Career</th><th class="${C.left}">Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div>
+      <div class="${C.scroll} mc-wrap"><table class="${C.tbl} mc-rec" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Career</th><th class="${C.left}">Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div>
       <${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Career stats</${C.h}>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Show
         <select id="car-kind" class="${C.sel}"><option value="bat"${bat ? " selected" : ""}>Hitters</option><option value="pit"${bat ? "" : " selected"}>Pitchers</option></select></label>
         <label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Sort by <select id="car-sort" class="${C.sel}">${opts}</select></label></div>
-      ${rows.length ? `<div class="${C.scroll}"><table style="min-width:${360 + cols.length * 58}px"><thead><tr><th>#</th><th class="${C.left}">Player</th><th class="${C.left}">Seasons</th>${cols.map(x => `<th>${esc(x.label)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+      ${rows.length ? `<div class="${C.scroll}"><table class="mc-wide" style="min-width:${360 + cols.length * 58}px"><thead><tr><th>#</th><th class="${C.left}">Player</th><th class="mc-sc">${esc(col.label)}</th><th class="${C.left}">Seasons</th>${cols.map(x => `<th${x.key === col.key ? ` class="mc-so"` : ""}>${esc(x.label)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
         ${rows.length > 25 ? `<p><button type="button" class="${C.btn}" id="car-more">${careerView.all ? "Show top 25" : `Show all ${rows.length}`}</button></p>` : ""}`
         : `<div class="${C.msg}">Nobody qualifies for this one yet.</div>`}`;
 }
@@ -212,7 +212,7 @@ function singleHtml(d, picked, esc, C) {
   const same = (a, b) => Math.abs(a - b) < 1e-9;
   let group = "";
   const rows = d.cats.map(cat => {
-    const head = cat.group !== group ? (group = cat.group, `<tr class="${C.grp}"><td class="${C.cat}">${esc(cat.group)}</td><td colspan="3"></td></tr>`) : "";
+    const head = cat.group !== group ? (group = cat.group, `<tr class="${C.grp} mc-g"><td class="${C.cat}">${esc(cat.group)}</td><td colspan="3"></td></tr>`) : "";
     const pool = (d.top[cat.key] || []).filter(r => picked.includes(r.season));
     let best = null; pool.forEach(r => { if (best == null || (cat.hi ? r.v > best : r.v < best)) best = r.v; });
     if (best == null) return head + `<tr><td class="${C.cat}">${esc(cat.label)}</td><td class="${C.left}" colspan="3">—</td></tr>`;
@@ -223,10 +223,73 @@ function singleHtml(d, picked, esc, C) {
   }).join("");
   return `<${C.h}${C.hc ? ` class="${C.hc}"` : ""}>Single-season records</${C.h}>
       <p class="hint">The best single season in each stat${picked.length > 1 ? " across the seasons picked" : ""}.</p>
-      <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Record</th><th class="${C.left}">Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="${C.scroll} mc-wrap"><table class="${C.tbl} mc-rec" style="min-width:560px"><thead><tr><th class="${C.cat}">Category</th><th class="${C.left}">Player</th><th>Record</th><th class="${C.left}">Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 
+// ---------- Phone layout (the same code runs in the coaches' app and on both websites) ----------
+// On narrow screens the record tables turn into stacked cards; computers keep the tables.
+//   mc-rec  : Category | Player | Value | Season   -> one card per stat
+//   mc-top  : # | Player | Season | Value          -> ranked list
+//   mc-ps   : Stat | Best season | Career          -> one card per stat, two halves
+//   mc-wide : career stats                         -> stays a table, player name pinned
+//   .mc-only / .mc-hide : blocks shown only on a phone / only on a computer
+const MC_CSS = `.mc-only{display:none}
+@media (max-width:600px){
+.mc-hide{display:none !important}
+.mc-only{display:block}
+.mc-wrap{overflow:visible !important;border:0 !important;background:none !important;border-radius:0 !important;box-shadow:none !important;padding:0 !important}
+table.mc-rec,table.mc-top,table.mc-ps{min-width:0 !important;width:100% !important;table-layout:auto !important;display:block}
+table.mc-rec thead,table.mc-top thead,table.mc-ps thead{display:none}
+table.mc-rec tbody,table.mc-top tbody,table.mc-ps tbody{display:block}
+table.mc-rec td,table.mc-top td,table.mc-ps td{display:block;padding:0 !important;border:0 !important;position:static !important;background:none !important;width:auto !important;min-width:0 !important;text-align:left;white-space:normal !important}
+table.mc-rec tr,table.mc-ps tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:12px 14px;margin:0 0 8px;border:1px solid var(--line,var(--border,rgba(128,128,128,.3)));border-radius:12px;background:var(--panel,rgba(128,128,128,.07))}
+table.mc-rec tr>td:nth-child(1){grid-column:1;grid-row:1;font-size:12px !important;font-weight:800 !important;text-transform:uppercase;letter-spacing:.06em;opacity:.7}
+table.mc-rec tr>td:nth-child(4){grid-column:2;grid-row:1;text-align:right;font-size:13px;opacity:.85}
+table.mc-rec tr>td:nth-child(2){grid-column:1;grid-row:2;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+table.mc-rec tr>td:nth-child(3){grid-column:2;grid-row:2;text-align:right;font-size:26px !important;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+table.mc-rec tr>td[colspan]{grid-column:1 / -1;grid-row:2}
+table.mc-rec tr.mc-g,table.mc-ps tr.mc-g{display:block;border:0;background:none;padding:14px 2px 6px;margin:0}
+table.mc-rec tr.mc-g td,table.mc-ps tr.mc-g td{font-size:14px !important;font-weight:800;text-transform:uppercase;letter-spacing:.08em;opacity:.75}
+table.mc-top tr{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line,var(--border,rgba(128,128,128,.3)))}
+table.mc-top tr:last-child{border-bottom:0}
+table.mc-top tr>td:nth-child(n+5){display:none}
+table.mc-top tr>td:nth-child(1){grid-row:1 / span 2;font-size:22px !important;font-weight:800;text-align:center;opacity:.75}
+table.mc-top tr>td:nth-child(2){grid-column:2;grid-row:1;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+table.mc-top tr>td:nth-child(3){grid-column:2;grid-row:2;font-size:13px}
+table.mc-top tr>td:nth-child(4){grid-column:3;grid-row:1 / span 2;font-size:24px !important;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+table.mc-top tr.mc-r1{background:rgba(212,170,0,.16) !important}
+table.mc-top tr.mc-r2{background:rgba(160,160,170,.16) !important}
+table.mc-top tr.mc-r3{background:rgba(190,110,50,.14) !important}
+table.mc-top tr.mc-r1>td:nth-child(1),table.mc-top tr.mc-r2>td:nth-child(1),table.mc-top tr.mc-r3>td:nth-child(1){opacity:1}
+table.mc-ps tr{grid-template-columns:1fr 1fr;gap:6px 12px}
+table.mc-ps tr>td:nth-child(1){grid-column:1 / -1;font-size:13px !important;font-weight:800 !important;text-transform:uppercase;letter-spacing:.06em;opacity:.75}
+table.mc-ps tr>td:nth-child(2)::before{content:"Best season";display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;opacity:.6;margin-bottom:2px}
+table.mc-ps tr>td:nth-child(3)::before{content:"Career";display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;opacity:.6;margin-bottom:2px}
+table.mc-ps tr>td:nth-child(2) b,table.mc-ps tr>td:nth-child(3) b{font-size:20px}
+table.mc-ps tr.mc-g>td::before{content:none}
+table.mc-wide th:nth-child(2),table.mc-wide td:nth-child(2){position:sticky;left:0;z-index:1;box-shadow:2px 0 0 var(--line,rgba(128,128,128,.3))}table.mc-wide td:nth-child(2){background:var(--panel,var(--bg,#fff))}table.mc-wide thead th:nth-child(2){z-index:2}
+table.mc-wide td:nth-child(2){white-space:nowrap}
+table.mc-wide .mc-sc{display:table-cell !important}
+table.mc-wide .mc-so{display:none}
+}
+table.mc-wide .mc-sc{display:none}
+.mc-team{display:grid;gap:10px}
+.mc-tcard{border:1px solid var(--line,var(--border,rgba(128,128,128,.3)));border-radius:12px;background:var(--panel,rgba(128,128,128,.07));padding:12px 14px}
+.mc-tcard h4{margin:0 0 6px;font-size:18px;font-weight:800}
+.mc-tcard dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:0}
+.mc-tcard dt{opacity:.8}
+.mc-tcard dd{margin:0;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.mc-tcard dd.mc-tb{color:var(--red-ink,#b3352c)}`;
+// Team seasons as one card per season (newest first), for phones.
+function mcTeamCards(d, picked, esc) {
+  return `<div class="mc-only mc-team">${picked.slice().reverse().map(l => `<div class="mc-tcard"><h4>${esc(l)}</h4><dl>${d.team.map(r => {
+    const ns = picked.map(x => (r.cells[x] || {}).n);
+    let best = null; if (r.hi != null && picked.length > 1) ns.forEach(n => { if (n != null && (best == null || (r.hi ? n > best : n < best))) best = n; });
+    const c = r.cells[l] || {}, top = best != null && c.n != null && Math.abs(c.n - best) < 1e-9;
+    return `<dt>${esc(r.label)}</dt><dd class="${top ? "mc-tb" : ""}">${top ? "★ " : ""}${esc(c.text || "—")}</dd>`; }).join("")}</dl></div>`).join("")}</div>`;
+}
+// ---------- end phone layout ----------
 // ---------- Season picker (the same code runs in the coaches' app and on both websites) ----------
 // The season chips stay folded into one "Seasons: All (10)" button until someone opens it.
 let spOpen = false;
@@ -365,7 +428,7 @@ function psCard(d, p, esc, C) {
   d.cats.forEach(cat => {
     const k = cat.group === "Hitting" ? "b" : "p", ck = k === "b" ? "cb" : "cp";
     if (!p.lines.some(l => l[k])) return; // never batted / never pitched
-    if (cat.group !== group) { group = cat.group; rows += `<tr class="${C.grp}"><td class="${C.cat}">${esc(group)}</td><td colspan="2"></td></tr>`; }
+    if (cat.group !== group) { group = cat.group; rows += `<tr class="${C.grp} mc-g"><td class="${C.cat}">${esc(group)}</td><td colspan="2"></td></tr>`; }
     // best single season
     let one = `<span class="${C.dim}">—</span>`;
     const mine = p.lines.filter(l => psCounts(l[k], cat));
@@ -401,7 +464,7 @@ function psCard(d, p, esc, C) {
   return `<div class="${C.card}">
     <div class="${C.pname}">${esc(p.name)}${alt}</div><div class="${C.dim}">Seasons: ${esc(p.yrs)}</div>
     <p class="${C.dim}" style="margin:8px 0 6px">Ranks are all-time: #1 is the best ever, “T-” means tied.</p>
-    <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="${C.scroll} mc-wrap"><table class="${C.tbl} mc-ps" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${lineTable("b", d.career.hitCols, "Hitting by season")}${lineTable("p", d.career.pitCols, "Pitching by season")}
   </div>`;
 }
@@ -458,7 +521,7 @@ function render(rb) {
     const pool = (d.top[cat.key] || []).filter(r => picked.includes(r.season)).sort((a, b) => cat.hi ? b.v - a.v : a.v - b.v).slice(0, 10);
     let rank = 0, prev = null;
     const topRows = pool.map((r, i) => { if (prev == null || !same(r.v, prev)) rank = i + 1; prev = r.v;
-      return `<tr class="${rank === 1 ? "p1" : ""}"><td class="rk">${rank}</td><td class="left n">${esc(r.name)}</td><td><span class="yr-pill">${esc(r.season)}</span></td><td class="big">${esc(r.value)}</td></tr>`; }).join("");
+      return `<tr class="${rank === 1 ? "p1" : ""}${rank <= 3 ? " mc-r" + rank : ""}"><td class="rk">${rank}</td><td class="left n">${esc(r.name)}</td><td><span class="yr-pill">${esc(r.season)}</span></td><td class="big">${esc(r.value)}</td></tr>`; }).join("");
 
     const teamRows = d.team.map(r => {
       const ns = picked.map(l => (r.cells[l] || {}).n);
@@ -473,9 +536,10 @@ function render(rb) {
       <h2>Top 10 single seasons</h2>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Stat
         <select id="cat">${["Hitting", "Pitching"].map(g => `<optgroup label="${g}">${d.cats.filter(c => c.group === g).map(c => `<option value="${esc(c.key)}"${c.key === cat.key ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</optgroup>`).join("")}</select></label></div>
-      ${pool.length ? `<div class="scroll"><table><thead><tr><th>#</th><th class="left">Player</th><th>Season</th><th>${esc(cat.label)}</th></tr></thead><tbody>${topRows}</tbody></table></div>` : `<div class="msg">Nobody qualifies for this one in the seasons picked.</div>`}
+      ${pool.length ? `<div class="scroll"><table class="mc-top"><thead><tr><th>#</th><th class="left">Player</th><th>Season</th><th>${esc(cat.label)}</th></tr></thead><tbody>${topRows}</tbody></table></div>` : `<div class="msg">Nobody qualifies for this one in the seasons picked.</div>`}
       <h2>Team seasons</h2>
-      <div class="scroll"><table style="min-width:${200 + picked.length * 90}px"><thead><tr><th class="left">Team</th>${picked.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${teamRows}</tbody></table></div>`;
+      <div class="scroll mc-hide"><table style="min-width:${200 + picked.length * 90}px"><thead><tr><th class="left">Team</th>${picked.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${teamRows}</tbody></table></div>
+      ${mcTeamCards(d, picked, esc)}`;
   }
 
   const tabs = `<nav class="tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="tab${view.tab === k ? " on" : ""}" aria-selected="${view.tab === k}" data-tab="${k}">${l}</button>`).join("")}</nav>`;
@@ -483,7 +547,7 @@ function render(rb) {
   if (view.tab === "career") main = careerHtml(d, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", rk: "rk", scroll: "scroll", tbl: "lead", sel: "", btn: "chip", msg: "msg" }) + `<p class="rules">Career totals include every season on this site.</p>`;
   else if (view.tab === "search") main = d.players ? `<h2>Player search</h2>${psShell(d, esc, PS_C)}` : `<div class="msg">Player search will be ready the next time the coaches publish the record book.</div>`;
   else main = `${spHtml(all, picked, `<div class="chips" role="group" aria-label="Seasons">${chips}</div>`, esc, `<button type="button" class="chip" data-sp-all="1">All</button><button type="button" class="chip" data-sp-all="0">None</button>`)}${body}<p class="rules">${esc(d.rules || "")}</p>`;
-  app.innerHTML = `<p class="meta">Updated ${esc(when)}${rb.offline ? " · showing the copy saved on this device" : ""}</p>${tabs}${main}`;
+  app.innerHTML = `<style>${MC_CSS}</style><p class="meta">Updated ${esc(when)}${rb.offline ? " · showing the copy saved on this device" : ""}</p>${tabs}${main}`;
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
     view.tab = b.dataset.tab;
     try { history.replaceState(null, "", "#" + view.tab); } catch (e) {}

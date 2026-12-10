@@ -363,7 +363,7 @@ function rbCareerHtml(car, picked) {
   let group = "";
   const leadRows = RB_CATS.map(cat => {
     const g = cat[2] === "bat" ? "Hitting" : "Pitching";
-    const head = g !== group ? (group = g, `<tr class="rb-group"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
+    const head = g !== group ? (group = g, `<tr class="rb-group mc-g"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
     const ld = rbCareerLeader(car, cat);
     if (!ld) return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td><span class="rb-none">—</span></td><td></td><td></td></tr>`;
     const who = ld.players.length > 3 ? `${ld.players.length} tied` : ld.players.map(p => rbEsc(p.name)).join(" / ");
@@ -380,9 +380,10 @@ function rbCareerHtml(car, picked) {
   if (RB_RATE_KEYS.has(key)) rows = rows.filter(p => isBat ? p.PA >= car.minPA : p.outs >= car.minOuts);
   rows.sort((a, b) => (hi ? b[key] - a[key] : a[key] - b[key]) || a.name.localeCompare(b.name));
   const shown = rbCareerAll ? rows : rows.slice(0, 25);
+  const sortCol = cols.find(c => c[0] === key) || cols[0];
   const opts = cols.filter(c => c[0] !== "G").map(c => `<option value="${c[0]}"${c[0] === key ? " selected" : ""}>${rbEsc(RB_CAT[c[0]] ? RB_CAT[c[0]][1] : c[1])}</option>`).join("");
-  const body = shown.map((p, i) => `<tr><td class="rb-rank">${i + 1}</td><td><span class="rb-name">${rbEsc(p.name)}</span></td><td style="white-space:nowrap;">${rbEsc(p.yrs)}</td>` +
-    cols.map(c => `<td class="rb-num"${c[0] === key ? ' style="font-weight:800;"' : ""}>${rbFmtCode(c[2], p[c[0]], p)}</td>`).join("") + `</tr>`).join("");
+  const body = shown.map((p, i) => `<tr><td class="rb-rank">${i + 1}</td><td><span class="rb-name">${rbEsc(p.name)}</span></td><td class="mc-sc rb-num" style="font-weight:800;">${rbFmtCode(sortCol[2], p[key], p)}</td><td style="white-space:nowrap;">${rbEsc(p.yrs)}</td>` +
+    cols.map(c => `<td class="rb-num${c[0] === key ? " mc-so" : ""}"${c[0] === key ? ' style="font-weight:800;"' : ""}>${rbFmtCode(c[2], p[c[0]], p)}</td>`).join("") + `</tr>`).join("");
 
   const mergeList = car.merges.length ? `<ul class="rb-merge">${car.merges.map(m =>
     `<li><b>${rbEsc(m.name)}</b> also appears as <b>${rbEsc(m.other)}</b> (${rbEsc(m.seasons)}) <button class="btn small rb-noprint" type="button" data-rb-notsame="${rbEsc(rbPairKey(m.name, m.other))}">Not the same player</button></li>`).join("")}</ul>` : `<p class="rb-sub">No names needed combining.</p>`;
@@ -392,14 +393,14 @@ function rbCareerHtml(car, picked) {
 
   return `<div class="rb-section"><h3>Career leaders</h3>
       <p class="rb-sub">Each player's seasons added together (${rbEsc(picked.map(s => s.label).join(", "))}). To lead a category a player needs at least ${RB_CAREER_MIN_SEASONS} seasons (seasons batting for hitting, seasons pitching for pitching). Career AVG, OPS, ERA and other rates need ${car.minPA} PA / ${Math.round(car.minOuts / 3)} innings — a full qualifying season's worth.</p>
-      <div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Career</th><th>Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div></div>
+      <div class="rb-scroll mc-wrap"><table class="rb-tbl mc-rec"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Career</th><th>Seasons</th></tr></thead><tbody>${leadRows}</tbody></table></div></div>
     <div class="rb-section"><h3>Career stats</h3>
       <div class="rb-top-row rb-noprint">
         <label style="font-weight:700;font-size:14px;">Show <select id="rbCareerKind"><option value="bat"${isBat ? " selected" : ""}>Hitters</option><option value="pit"${isBat ? "" : " selected"}>Pitchers</option></select></label>
         <label style="font-weight:700;font-size:14px;">Sort by <select id="rbCareerSort">${opts}</select></label>
         <span class="rb-sub" style="margin:0;">${rows.length} ${isBat ? "hitters" : "pitchers"}${RB_RATE_KEYS.has(key) ? " who qualify" : ""}</span>
       </div>
-      ${rows.length ? `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th>#</th><th>Player</th><th>Seasons</th>${cols.map(c => `<th class="rb-num">${rbEsc(c[1])}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+      ${rows.length ? `<div class="rb-scroll"><table class="rb-tbl mc-wide"><thead><tr><th>#</th><th>Player</th><th class="mc-sc rb-num">${rbEsc(sortCol[1])}</th><th>Seasons</th>${cols.map(c => `<th class="rb-num${c[0] === key ? " mc-so" : ""}">${rbEsc(c[1])}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
         ${rows.length > 25 ? `<p class="rb-noprint" style="margin:8px 0 0;"><button class="btn small" type="button" id="rbCareerMore">${rbCareerAll ? "Show top 25" : `Show all ${rows.length}`}</button></p>` : ""}`
         : `<p class="rb-sub">Nobody qualifies for this one yet.</p>`}
     </div>
@@ -409,6 +410,69 @@ function rbCareerHtml(car, picked) {
 }
 
 
+// ---------- Phone layout (the same code runs in the coaches' app and on both websites) ----------
+// On narrow screens the record tables turn into stacked cards; computers keep the tables.
+//   mc-rec  : Category | Player | Value | Season   -> one card per stat
+//   mc-top  : # | Player | Season | Value          -> ranked list
+//   mc-ps   : Stat | Best season | Career          -> one card per stat, two halves
+//   mc-wide : career stats                         -> stays a table, player name pinned
+//   .mc-only / .mc-hide : blocks shown only on a phone / only on a computer
+const MC_CSS = `.mc-only{display:none}
+@media (max-width:600px){
+.mc-hide{display:none !important}
+.mc-only{display:block}
+.mc-wrap{overflow:visible !important;border:0 !important;background:none !important;border-radius:0 !important;box-shadow:none !important;padding:0 !important}
+table.mc-rec,table.mc-top,table.mc-ps{min-width:0 !important;width:100% !important;table-layout:auto !important;display:block}
+table.mc-rec thead,table.mc-top thead,table.mc-ps thead{display:none}
+table.mc-rec tbody,table.mc-top tbody,table.mc-ps tbody{display:block}
+table.mc-rec td,table.mc-top td,table.mc-ps td{display:block;padding:0 !important;border:0 !important;position:static !important;background:none !important;width:auto !important;min-width:0 !important;text-align:left;white-space:normal !important}
+table.mc-rec tr,table.mc-ps tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:12px 14px;margin:0 0 8px;border:1px solid var(--line,var(--border,rgba(128,128,128,.3)));border-radius:12px;background:var(--panel,rgba(128,128,128,.07))}
+table.mc-rec tr>td:nth-child(1){grid-column:1;grid-row:1;font-size:12px !important;font-weight:800 !important;text-transform:uppercase;letter-spacing:.06em;opacity:.7}
+table.mc-rec tr>td:nth-child(4){grid-column:2;grid-row:1;text-align:right;font-size:13px;opacity:.85}
+table.mc-rec tr>td:nth-child(2){grid-column:1;grid-row:2;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+table.mc-rec tr>td:nth-child(3){grid-column:2;grid-row:2;text-align:right;font-size:26px !important;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+table.mc-rec tr>td[colspan]{grid-column:1 / -1;grid-row:2}
+table.mc-rec tr.mc-g,table.mc-ps tr.mc-g{display:block;border:0;background:none;padding:14px 2px 6px;margin:0}
+table.mc-rec tr.mc-g td,table.mc-ps tr.mc-g td{font-size:14px !important;font-weight:800;text-transform:uppercase;letter-spacing:.08em;opacity:.75}
+table.mc-top tr{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line,var(--border,rgba(128,128,128,.3)))}
+table.mc-top tr:last-child{border-bottom:0}
+table.mc-top tr>td:nth-child(n+5){display:none}
+table.mc-top tr>td:nth-child(1){grid-row:1 / span 2;font-size:22px !important;font-weight:800;text-align:center;opacity:.75}
+table.mc-top tr>td:nth-child(2){grid-column:2;grid-row:1;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+table.mc-top tr>td:nth-child(3){grid-column:2;grid-row:2;font-size:13px}
+table.mc-top tr>td:nth-child(4){grid-column:3;grid-row:1 / span 2;font-size:24px !important;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+table.mc-top tr.mc-r1{background:rgba(212,170,0,.16) !important}
+table.mc-top tr.mc-r2{background:rgba(160,160,170,.16) !important}
+table.mc-top tr.mc-r3{background:rgba(190,110,50,.14) !important}
+table.mc-top tr.mc-r1>td:nth-child(1),table.mc-top tr.mc-r2>td:nth-child(1),table.mc-top tr.mc-r3>td:nth-child(1){opacity:1}
+table.mc-ps tr{grid-template-columns:1fr 1fr;gap:6px 12px}
+table.mc-ps tr>td:nth-child(1){grid-column:1 / -1;font-size:13px !important;font-weight:800 !important;text-transform:uppercase;letter-spacing:.06em;opacity:.75}
+table.mc-ps tr>td:nth-child(2)::before{content:"Best season";display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;opacity:.6;margin-bottom:2px}
+table.mc-ps tr>td:nth-child(3)::before{content:"Career";display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;opacity:.6;margin-bottom:2px}
+table.mc-ps tr>td:nth-child(2) b,table.mc-ps tr>td:nth-child(3) b{font-size:20px}
+table.mc-ps tr.mc-g>td::before{content:none}
+table.mc-wide th:nth-child(2),table.mc-wide td:nth-child(2){position:sticky;left:0;z-index:1;box-shadow:2px 0 0 var(--line,rgba(128,128,128,.3))}table.mc-wide td:nth-child(2){background:var(--panel,var(--bg,#fff))}table.mc-wide thead th:nth-child(2){z-index:2}
+table.mc-wide td:nth-child(2){white-space:nowrap}
+table.mc-wide .mc-sc{display:table-cell !important}
+table.mc-wide .mc-so{display:none}
+}
+table.mc-wide .mc-sc{display:none}
+.mc-team{display:grid;gap:10px}
+.mc-tcard{border:1px solid var(--line,var(--border,rgba(128,128,128,.3)));border-radius:12px;background:var(--panel,rgba(128,128,128,.07));padding:12px 14px}
+.mc-tcard h4{margin:0 0 6px;font-size:18px;font-weight:800}
+.mc-tcard dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:0}
+.mc-tcard dt{opacity:.8}
+.mc-tcard dd{margin:0;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.mc-tcard dd.mc-tb{color:var(--red-ink,#b3352c)}`;
+// Team seasons as one card per season (newest first), for phones.
+function mcTeamCards(d, picked, esc) {
+  return `<div class="mc-only mc-team">${picked.slice().reverse().map(l => `<div class="mc-tcard"><h4>${esc(l)}</h4><dl>${d.team.map(r => {
+    const ns = picked.map(x => (r.cells[x] || {}).n);
+    let best = null; if (r.hi != null && picked.length > 1) ns.forEach(n => { if (n != null && (best == null || (r.hi ? n > best : n < best))) best = n; });
+    const c = r.cells[l] || {}, top = best != null && c.n != null && Math.abs(c.n - best) < 1e-9;
+    return `<dt>${esc(r.label)}</dt><dd class="${top ? "mc-tb" : ""}">${top ? "★ " : ""}${esc(c.text || "—")}</dd>`; }).join("")}</dl></div>`).join("")}</div>`;
+}
+// ---------- end phone layout ----------
 // ---------- Season picker (the same code runs in the coaches' app and on both websites) ----------
 // The season chips stay folded into one "Seasons: All (10)" button until someone opens it.
 let spOpen = false;
@@ -547,7 +611,7 @@ function psCard(d, p, esc, C) {
   d.cats.forEach(cat => {
     const k = cat.group === "Hitting" ? "b" : "p", ck = k === "b" ? "cb" : "cp";
     if (!p.lines.some(l => l[k])) return; // never batted / never pitched
-    if (cat.group !== group) { group = cat.group; rows += `<tr class="${C.grp}"><td class="${C.cat}">${esc(group)}</td><td colspan="2"></td></tr>`; }
+    if (cat.group !== group) { group = cat.group; rows += `<tr class="${C.grp} mc-g"><td class="${C.cat}">${esc(group)}</td><td colspan="2"></td></tr>`; }
     // best single season
     let one = `<span class="${C.dim}">—</span>`;
     const mine = p.lines.filter(l => psCounts(l[k], cat));
@@ -583,7 +647,7 @@ function psCard(d, p, esc, C) {
   return `<div class="${C.card}">
     <div class="${C.pname}">${esc(p.name)}${alt}</div><div class="${C.dim}">Seasons: ${esc(p.yrs)}</div>
     <p class="${C.dim}" style="margin:8px 0 6px">Ranks are all-time: #1 is the best ever, “T-” means tied.</p>
-    <div class="${C.scroll}"><table class="${C.tbl}" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="${C.scroll} mc-wrap"><table class="${C.tbl} mc-ps" style="min-width:330px"><thead><tr><th class="${C.cat}">Stat</th><th class="${C.left}">Best season</th><th class="${C.left}">Career</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${lineTable("b", d.career.hitCols, "Hitting by season")}${lineTable("p", d.career.pitCols, "Pitching by season")}
   </div>`;
 }
@@ -698,12 +762,12 @@ function rbTopHtml(stats, picked) {
   const rows = top.map((p, i) => {
     if (prev == null || !rbSame(p[cat[0]], prev)) rank = i + 1;
     prev = p[cat[0]];
-    return `<tr><td class="rb-rank">${rank}</td><td><span class="rb-name">${rbEsc(p.name)}</span></td><td><span class="rb-yr">${rbEsc(p.season.label)}</span></td>
+    return `<tr${rank <= 3 ? ` class="mc-r${rank}"` : ""}><td class="rb-rank">${rank}</td><td><span class="rb-name">${rbEsc(p.name)}</span></td><td><span class="rb-yr">${rbEsc(p.season.label)}</span></td>
       <td class="rb-num" style="font-weight:800;">${cat[5](p[cat[0]], p)}</td>
       ${extra.filter(k => k !== cat[0]).map(k => `<td class="rb-num">${fmt(k)(p[k], p)}</td>`).join("")}</tr>`;
   }).join("");
   return `<div class="rb-top-row rb-noprint"><label style="font-weight:700;font-size:14px;">Stat <select id="rbTopCat">${opts}</select></label></div>
-    ${top.length ? `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th>#</th><th>Player</th><th>Season</th><th class="rb-num">${rbEsc(cat[1])}</th>
+    ${top.length ? `<div class="rb-scroll"><table class="rb-tbl mc-top"><thead><tr><th>#</th><th>Player</th><th>Season</th><th class="rb-num">${rbEsc(cat[1])}</th>
       ${extra.filter(k => k !== cat[0]).map(k => `<th class="rb-num">${k === "PA" ? "PA" : rbEsc((RB_CAT[k] || [k, k])[0])}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
       : `<p class="rb-sub">Nobody qualifies for this one in the seasons picked.</p>`}`;
 }
@@ -713,7 +777,7 @@ function rbSingleHtml(stats, picked) {
   let group = "";
   const rows = RB_CATS.map(cat => {
     const g = cat[2] === "bat" ? "Hitting" : "Pitching";
-    const head = g !== group ? (group = g, `<tr class="rb-group"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
+    const head = g !== group ? (group = g, `<tr class="rb-group mc-g"><td class="rb-cat">${g}</td><td></td><td></td><td></td></tr>`) : "";
     const pool = picked.flatMap(s => rbPool(stats[s.id], cat));
     let best = null;
     pool.forEach(p => { if (best == null || rbBetter(cat, p[cat[0]], best)) best = p[cat[0]]; });
@@ -723,7 +787,7 @@ function rbSingleHtml(stats, picked) {
     const yrs = top.length > 3 ? "" : top.map(p => `<span class="rb-yr">${rbEsc(p.season.label)}</span>`).join(" ");
     return head + `<tr><td class="rb-cat">${rbEsc(cat[1])}</td><td class="rb-name">${who}</td><td class="rb-num" style="font-weight:800;">${cat[5](best, top[0])}</td><td>${yrs}</td></tr>`;
   }).join("");
-  return `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Record</th><th>Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="rb-scroll mc-wrap"><table class="rb-tbl mc-rec"><thead><tr><th class="rb-cat">Category</th><th>Player</th><th class="rb-num">Record</th><th>Season</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // [label, shown text, number used to pick the best season, higher is better? (null = not compared)]
@@ -750,7 +814,8 @@ function rbTeamHtml(stats, picked) {
     if (hi != null && picked.length > 1) vals.forEach(v => { if (v != null && (best == null || (hi ? v > best : v < best))) best = v; });
     return `<tr><td class="rb-cat">${lab}</td>${picked.map((p, i) => `<td class="rb-num${best != null && vals[i] != null && rbSame(vals[i], best) ? " rb-team-best" : ""}">${show(stats[p.id].team)}</td>`).join("")}</tr>`;
   }).join("");
-  return `<div class="rb-scroll"><table class="rb-tbl"><thead><tr><th class="rb-cat">Team</th>${picked.map(s => `<th class="rb-num">${rbEsc(s.label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="rb-scroll mc-hide"><table class="rb-tbl"><thead><tr><th class="rb-cat">Team</th>${picked.map(s => `<th class="rb-num">${rbEsc(s.label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>` +
+    mcTeamCards({ team: rbTeamRows().map(([label, show, num, hi]) => ({ label, hi: num ? hi : null, cells: Object.fromEntries(picked.map(p => [p.label, { text: String(show(stats[p.id].team)), n: num ? num(stats[p.id].team) : null }])) })) }, picked.map(p => p.label), rbEsc);
 }
 
 /* ===================== publish to the team website ===================== */
@@ -863,7 +928,7 @@ function rbRender() {
   if (!holder) return;
   const seasons = rbSeasons();
   if (!seasons.length) {
-    holder.innerHTML = `<style>${RB_CSS}</style><div class="rb-wrap"><p class="hint">No Duncan seasons found yet. The Record Book uses scouting records whose name has "Duncan" and a year in it — for example <b>2022 Duncan</b> or <b>2025 Duncan Demons</b> — with our games imported into them.</p></div>`;
+    holder.innerHTML = `<style>${RB_CSS}${MC_CSS}</style><div class="rb-wrap"><p class="hint">No Duncan seasons found yet. The Record Book uses scouting records whose name has "Duncan" and a year in it — for example <b>2022 Duncan</b> or <b>2025 Duncan Demons</b> — with our games imported into them.</p></div>`;
     return;
   }
   if (!rbPicked) rbPicked = new Set(seasons.map(s => s.id));
@@ -872,7 +937,7 @@ function rbRender() {
   picked.forEach(s => { stats[s.id] = rbSeasonStats(s); });
   const chips = seasons.map(s => `<label class="rb-chip${rbPicked.has(s.id) ? " on" : ""}"><input type="checkbox" data-rb-season="${rbEsc(s.id)}"${rbPicked.has(s.id) ? " checked" : ""}> ${rbEsc(s.label)} <small>${s.games} g</small></label>`).join("");
   const range = picked.length ? (picked.length === 1 ? picked[0].label : `${picked.map(s => s.label).join(", ")}`) : "";
-  holder.innerHTML = `<style>${RB_CSS}</style><div class="rb-wrap">
+  holder.innerHTML = `<style>${RB_CSS}${MC_CSS}</style><div class="rb-wrap">
     <div class="rb-head"><div class="rb-brand"><img class="rb-logo" src="${rbEsc(new URL("img/logo.png", location.href).href)}" alt=""><div><div class="rb-kicker">Duncan Demons Baseball</div><div class="rb-title">Record Book</div></div></div>
       <div class="rb-noprint" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn small" data-rb-all="1" type="button">All seasons</button>
