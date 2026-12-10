@@ -13,8 +13,8 @@
  */
 
 // ---------- tunable rules ----------
-const RB_MIN_PA_PER_GAME = 2;     // rate stats (AVG, OPS…) need this many PA per team game
-const RB_MIN_IP_PER_GAME = 0.75;  // pitching rate stats (ERA, WHIP…) need this many IP per team game
+const RB_MIN_PA_PER_GAME = 1.5;   // rate stats (AVG, OPS…) need this many PA per team game
+const RB_MIN_IP_PER_GAME = 0.5;   // pitching rate stats (ERA, WHIP…) need this many IP per team game
 const RB_INNINGS = 7;             // high school game length, for ERA and per-7 rates
 const RB_US = /duncan|demons/i;
 
