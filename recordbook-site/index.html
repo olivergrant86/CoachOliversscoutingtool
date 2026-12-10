@@ -227,6 +227,33 @@ function singleHtml(d, picked, esc, C) {
 }
 
 
+// ---------- Season picker (the same code runs in the coaches' app and on both websites) ----------
+// The season chips stay folded into one "Seasons: All (10)" button until someone opens it.
+let spOpen = false;
+const SP_CSS = `.sp{margin:4px 0 12px}
+.sp>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:800;padding:9px 16px;border-radius:999px;border:2px solid rgba(128,128,128,.45);min-height:44px;user-select:none}
+.sp>summary::-webkit-details-marker{display:none}
+.sp>summary::after{content:"▾";font-size:.9em;transition:transform .15s}
+.sp[open]>summary::after{transform:rotate(180deg)}
+.sp>summary:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.sp-lbl{font-weight:600;opacity:.75}
+.sp-in{margin-top:10px}
+.sp-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}`;
+function spSummary(all, picked) {
+  if (!picked.length) return "None picked";
+  if (picked.length === all.length) return `All (${all.length})`;
+  return picked.length <= 3 ? picked.join(", ") : `${picked.length} of ${all.length}`;
+}
+// chips = the existing chip buttons/checkboxes; acts = optional extra buttons (All / None).
+function spHtml(all, picked, chips, esc, acts) {
+  return `<style>${SP_CSS}</style><details class="sp" data-sp${spOpen ? " open" : ""}><summary><span class="sp-lbl">Seasons:</span> ${esc(spSummary(all, picked))}</summary>
+    <div class="sp-in">${chips}${acts ? `<div class="sp-acts">${acts}</div>` : ""}</div></details>`;
+}
+function spWire(root) {
+  const d = root.querySelector("[data-sp]");
+  if (d) d.addEventListener("toggle", () => { spOpen = d.open; });
+}
+// ---------- end season picker ----------
 // ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
 // Two easy-to-read views in place of one giant grid (By stat shows first):
 //   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
@@ -455,7 +482,7 @@ function render(rb) {
   let main;
   if (view.tab === "career") main = careerHtml(d, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", rk: "rk", scroll: "scroll", tbl: "lead", sel: "", btn: "chip", msg: "msg" }) + `<p class="rules">Career totals include every season on this site.</p>`;
   else if (view.tab === "search") main = d.players ? `<h2>Player search</h2>${psShell(d, esc, PS_C)}` : `<div class="msg">Player search will be ready the next time the coaches publish the record book.</div>`;
-  else main = `<div class="chips" role="group" aria-label="Seasons">${chips}</div>${body}<p class="rules">${esc(d.rules || "")}</p>`;
+  else main = `${spHtml(all, picked, `<div class="chips" role="group" aria-label="Seasons">${chips}</div>`, esc, `<button type="button" class="chip" data-sp-all="1">All</button><button type="button" class="chip" data-sp-all="0">None</button>`)}${body}<p class="rules">${esc(d.rules || "")}</p>`;
   app.innerHTML = `<p class="meta">Updated ${esc(when)}${rb.offline ? " · showing the copy saved on this device" : ""}</p>${tabs}${main}`;
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
     view.tab = b.dataset.tab;
@@ -469,6 +496,8 @@ function render(rb) {
     view.picked = view.picked.includes(l) ? view.picked.filter(x => x !== l) : view.picked.concat(l);
     render(rb);
   });
+  spWire(app);
+  app.querySelectorAll("[data-sp-all]").forEach(b => b.onclick = () => { view.picked = b.dataset.spAll === "1" ? all.slice() : []; render(rb); });
   if (view.tab === "single" && picked.length) ldWire(app, picked, () => render(rb));
   careerWire(app, () => render(rb));
   const sel = document.getElementById("cat");

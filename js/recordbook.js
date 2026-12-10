@@ -409,6 +409,33 @@ function rbCareerHtml(car, picked) {
 }
 
 
+// ---------- Season picker (the same code runs in the coaches' app and on both websites) ----------
+// The season chips stay folded into one "Seasons: All (10)" button until someone opens it.
+let spOpen = false;
+const SP_CSS = `.sp{margin:4px 0 12px}
+.sp>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:800;padding:9px 16px;border-radius:999px;border:2px solid rgba(128,128,128,.45);min-height:44px;user-select:none}
+.sp>summary::-webkit-details-marker{display:none}
+.sp>summary::after{content:"▾";font-size:.9em;transition:transform .15s}
+.sp[open]>summary::after{transform:rotate(180deg)}
+.sp>summary:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.sp-lbl{font-weight:600;opacity:.75}
+.sp-in{margin-top:10px}
+.sp-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}`;
+function spSummary(all, picked) {
+  if (!picked.length) return "None picked";
+  if (picked.length === all.length) return `All (${all.length})`;
+  return picked.length <= 3 ? picked.join(", ") : `${picked.length} of ${all.length}`;
+}
+// chips = the existing chip buttons/checkboxes; acts = optional extra buttons (All / None).
+function spHtml(all, picked, chips, esc, acts) {
+  return `<style>${SP_CSS}</style><details class="sp" data-sp${spOpen ? " open" : ""}><summary><span class="sp-lbl">Seasons:</span> ${esc(spSummary(all, picked))}</summary>
+    <div class="sp-in">${chips}${acts ? `<div class="sp-acts">${acts}</div>` : ""}</div></details>`;
+}
+function spWire(root) {
+  const d = root.querySelector("[data-sp]");
+  if (d) d.addEventListener("toggle", () => { spOpen = d.open; });
+}
+// ---------- end season picker ----------
 // ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
 // Two easy-to-read views in place of one giant grid (By stat shows first):
 //   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
@@ -854,7 +881,7 @@ function rbRender() {
         ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<button class="btn small primary" id="btnRbPublish" type="button">Publish to team site</button>` : ""}
       </div></div>
     ${typeof scoutUser !== "undefined" && scoutUser && scoutUser.isAdmin ? `<p class="rb-sub rb-noprint" style="text-align:right;margin:-6px 0 6px;"><span id="rbPublishStatus">${rbEsc(rbPublishMsg || rbPublishedStatus())}</span> Publishing sends the seasons ticked below to duncanbaseball.vercel.app and duncanbaseballrecordbook.vercel.app.</p>` : ""}
-    <div class="rb-chips">${chips}</div>
+    ${spHtml(seasons.map(s => s.label), picked.map(s => s.label), `<div class="rb-chips">${chips}</div>`, rbEsc, "")}
     <div class="rb-tabs rb-noprint" role="tablist">${[["single", "Single Season Records"], ["career", "Career Records"], ["search", "Player Search"]].map(([k, l]) =>
       `<button type="button" role="tab" class="rb-tab${rbTab === k ? " on" : ""}" aria-selected="${rbTab === k}" data-rb-tab="${k}">${l}</button>`).join("")}</div>
     ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : rbTab === "career" ? rbCareerHtml(rbCareer(stats, picked), picked)
@@ -867,6 +894,7 @@ function rbRender() {
     <p class="rb-note">Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game — ${picked.map(s => `${rbEsc(s.label)}: ${stats[s.id].qualPA} PA / ${Math.round(stats[s.id].qualOuts / 3)} IP`).join(" · ")}.
       ERA counts every run marked earned in the play-by-play over ${RB_INNINGS}-inning games. Everything comes from the GameChanger games imported for each season, so a season with fewer games imported will have smaller totals.</p>`}
   </div>`;
+  spWire(holder);
   if (rbTab === "single" && picked.length) ldWire(holder, picked.map(s => s.label), rbRender);
   if (rbTab === "search" && picked.length) {
     psWire(holder, rbSnapshot(stats, picked), rbEsc, RB_PS_C);
