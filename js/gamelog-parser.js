@@ -818,7 +818,8 @@ function computeStaffReport(gameLogs, myTeam) {
 // GameChanger sometimes writes the same hitter two ways across games ("B Holland" in one
 // log, "Boston Holland" in another). This folds the initial form into the one full name it
 // obviously belongs to, per team, across every game of an opponent. It only merges when it
-// is unambiguous: exactly one full name on that team shares the initial + last name. If two
+// is unambiguous: exactly one full name on that team shares the initial + last name (or, for a
+// bare last name like "Bridges", just the last name). If two
 // full names fit (e.g. Kyle and Kevin Garrett), nothing is merged. Names listed in
 // keepSeparate (short forms like "B Holland") are never merged.
 // Mutates the games' events/steals/scores/etc. in place; safe to run repeatedly.
@@ -848,10 +849,14 @@ function glogMergeSimilarNames(gameLogs, keepSeparate) {
     const names = Array.from(seen[team]);
     const fulls = names.filter(n => { const s = splitName(n); return s && s.first.length > 1; });
     names.forEach(n => {
+      if (keep.has(n.toLowerCase())) return;
       const s = splitName(n);
-      if (!s || s.first.length !== 1 || keep.has(n.toLowerCase())) return;
+      // A last name on its own ("Bridges") folds into the one full name with that last name.
+      const lastOnly = !s && /^[A-Za-z'’-]{3,}$/.test((n || "").trim());
+      if (!lastOnly && (!s || s.first.length !== 1)) return;
       const options = fulls.filter(f => {
         const fs = splitName(f);
+        if (lastOnly) return fs.last.toLowerCase() === n.trim().toLowerCase();
         return fs.last.toLowerCase() === s.last.toLowerCase() && fs.first[0].toLowerCase() === s.first.toLowerCase();
       });
       if (options.length === 1) { (alias[team] = alias[team] || {})[n] = options[0]; merges.push({ team, from: n, to: options[0] }); }
