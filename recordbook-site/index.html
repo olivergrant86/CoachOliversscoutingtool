@@ -58,12 +58,7 @@ main{max-width:1100px;margin:0 auto;padding:18px 16px 48px}
 .hint{color:var(--muted);font-size:15px;margin:2px 0 10px}
 h2{font:800 28px/1.1 var(--cond);text-transform:uppercase;letter-spacing:.5px;margin:30px 0 4px;display:flex;align-items:center;gap:10px}
 h2::before{content:"";width:6px;height:24px;background:var(--red);border-radius:3px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .card{background:var(--panel);border-radius:14px;padding:12px 14px;border:1px solid var(--line)}
-.rec .lbl{font:700 14px/1.2 var(--cond);text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
-.rec .val{font:800 34px/1.05 var(--cond);color:var(--red-ink);margin-top:4px}
-.rec .who{font-weight:700;margin-top:2px}
-.rec .yr{font-size:14px;color:var(--muted)}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:14px;border:1px solid var(--line);background:var(--panel)}
 table{border-collapse:collapse;width:100%}
 th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:center;font-variant-numeric:tabular-nums}
@@ -116,7 +111,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 32px;color:var(--muted);fon
   .hero-in{padding:18px 16px 16px;gap:14px}.hero .mark{width:72px}.hero .wm{width:min(220px,100%);margin-bottom:6px}
   .hero::after{width:220px;height:220px;right:-50px;top:-20px}
   .lead{font-size:14px}.lead .cat{width:118px}.v{font-size:17px}
-  .rec .val{font-size:28px}
+
   th,td{padding:8px 7px}
   .tab{font-size:16px;padding:10px 6px}
   .rk-of{display:none}
@@ -139,7 +134,6 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 32px;color:var(--muted);fon
 const RB_URL = "https://nyhbbdweiqnnpptzpnyr.supabase.co/rest/v1/public_record_book?slug=eq.duncan&select=data,published_at";
 const RB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55aGJiZHdlaXFubnBwdHpwbnlyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3NDc2MjIsImV4cCI6MjEwMjMyMzYyMn0.nlHhRbeuu5a9fMVUWTh9HY1KIw8DaeQ32FEeGkjO_5I"; // public read-only key
 const RB_CACHE = "duncan-record-book";
-const HEADLINE = ["AVG", "HR", "H", "RBI", "SB", "OPS", "ERA", "K", "WHIP", "IP"]; // the "records at a glance" cards
 const app = document.getElementById("app");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const view = { picked: null, cat: "OPS" };
@@ -432,16 +426,6 @@ function render(rb) {
   let body = "";
   if (!picked.length) body = `<div class="msg">Tap a season above to see its records.</div>`;
   else {
-    const topOf = key => {
-      const c = d.cats.find(x => x.key === key); if (!c) return null;
-      const pool = (d.top[key] || []).filter(r => picked.includes(r.season)).sort((a, b) => c.hi ? b.v - a.v : a.v - b.v);
-      if (!pool.length) return null;
-      const ties = pool.filter(r => same(r.v, pool[0].v));
-      return { c, value: pool[0].value, who: ties.map(r => r.name), yrs: ties.map(r => r.season) };
-    };
-    const cards = HEADLINE.map(topOf).filter(Boolean).map(r =>
-      `<div class="card rec"><div class="lbl">${esc(r.c.label)}</div><div class="val">${esc(r.value)}</div>` +
-      `<div class="who">${r.who.slice(0, 3).map(esc).join(" / ")}${r.who.length > 3 ? ` +${r.who.length - 3}` : ""}</div><div class="yr">${[...new Set(r.yrs)].map(esc).join(", ")}</div></div>`).join("");
 
     const cat = d.cats.find(c => c.key === view.cat) || d.cats[0];
     const pool = (d.top[cat.key] || []).filter(r => picked.includes(r.season)).sort((a, b) => cat.hi ? b.v - a.v : a.v - b.v).slice(0, 10);
@@ -457,9 +441,6 @@ function render(rb) {
 
     body = `
       ${singleHtml(d, picked, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", scroll: "scroll", tbl: "lead", yr: "yr-pill" })}
-      <h2>Records at a glance</h2>
-      <p class="hint">The best single season in ${picked.length === all.length ? "every season on record" : "the seasons picked"}.</p>
-      <div class="cards">${cards}</div>
       <h2>Season leaders</h2>
       ${ldHtml(d, picked, esc, LD_C)}
       <h2>Top 10 single seasons</h2>
