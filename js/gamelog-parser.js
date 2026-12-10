@@ -870,10 +870,29 @@ function glogMergeSimilarNames(gameLogs, keepSeparate) {
 // GameChanger names teams like "Elgin Varsity O's" or "Lawton Eisenhower Varsity Eagles".
 // All we want is the school: "Elgin", "Lawton Eisenhower". Everything from the level word
 // (Varsity, JV, Freshman...) onward is dropped.
+// Other formats GameChanger uses are cleaned too: a place in brackets ("Altus (OK)",
+// "MacArthur (Lawton, OK)"), a place after a comma ("Douglas, OKC"), a state on the end
+// ("Taft tx"), a year ("Norman Tigers Varsity 2023") and the mascot ("Piedmont Wildcats",
+// "Duncan Demons") — so "Duncan Demons Varsity" and "Duncan Varsity Demons" both give "Duncan".
+const GLOG_MASCOTS = ["Demons", "Wildcats", "Tigers", "Indians", "Eagles", "Bulldogs", "Panthers", "Hornets",
+  "Lions", "Bears", "Cougars", "Mustangs", "Broncos", "Rams", "Warriors", "Chiefs", "Redskins", "Pirates",
+  "Falcons", "Hawks", "Knights", "Trojans", "Spartans", "Titans", "Patriots", "Rebels", "Wolves",
+  "Yellowjackets", "Jackets", "Bobcats", "Owls", "Raiders", "Cardinals", "Blue Devils", "Longhorns", "Comets",
+  "Jaguars", "Saints", "Crusaders", "Irish", "Redhawks", "Wolverines", "Bluejays", "Blue Jays", "Pioneers",
+  "Savages", "Hurricanes", "Golden Hurricane", "Elks", "Buffaloes", "Bison", "Bulldogs", "Gators", "Generals",
+  "Rockets", "Rangers", "Vikings", "Cowboys", "Sooners", "Jets", "Thunder", "Storm", "Lady Demons", "O's"];
+const GLOG_MASCOT_RE = new RegExp("\\s+(" + GLOG_MASCOTS.map(m => m.replace(/[.*+?^${}()|[\]\\']/g, c => c === "'" ? "['’]" : "\\" + c)).join("|") + ")$", "i");
 function glogSchoolName(raw) {
-  let n = String(raw || "").replace(/[‘’]/g, "'").trim();
+  const orig = String(raw || "").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  let n = orig;
+  n = n.replace(/\s*\([^)]*\)/g, " ").trim();                       // "Altus (OK)" -> "Altus"
+  n = n.replace(/\s*,.*$/, "").trim();                               // "Douglas, OKC" -> "Douglas"
+  n = n.replace(/\b(19|20)\d\d\b/g, " ").replace(/\s+/g, " ").trim(); // "... 2019" -> "..."
   n = n.replace(/\s+(Junior\s+Varsity|Varsity|JV|Freshmen|Freshman|Frosh|Sophomores?|Reserves?|[A-C][- ]Team)\b.*$/i, "").trim();
-  return n || String(raw || "").trim();
+  n = n.replace(/\s+(OK|TX|KS|AR|MO|NM|CO|LA)$/i, "").trim();        // "Taft tx" -> "Taft"
+  const noMascot = n.replace(GLOG_MASCOT_RE, "").trim();
+  if (noMascot) n = noMascot;
+  return n || orig;
 }
 
 // True when two school names are probably the same school: identical ignoring case and
@@ -905,7 +924,10 @@ function glogSameSchool(a, b) {
 // Cleaned school name, reusing a name already in use when it's the same school.
 function glogCanonicalSchool(raw, knownNames) {
   const clean = glogSchoolName(raw);
-  const hit = (knownNames || []).find(k => k && glogSameSchool(k, clean));
+  // Older games may hold a name saved before this cleanup ("Duncan Demons", "Altus (OK)"), so
+  // compare cleaned names too and keep using the saved one, so stats don't split in two.
+  const known = (knownNames || []).filter(Boolean);
+  const hit = known.find(k => glogSameSchool(k, clean)) || known.find(k => glogSameSchool(glogSchoolName(k), clean));
   return hit || clean;
 }
 
