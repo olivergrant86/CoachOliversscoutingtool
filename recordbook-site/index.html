@@ -233,6 +233,74 @@ function singleHtml(d, picked, esc, C) {
 }
 
 
+// ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
+// Two easy-to-read views in place of one giant grid:
+//   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
+//   By stat   — pick a stat: who led it each season, newest first, ★ on the best of them.
+// d = { cats: [{key,label,group,hi}], leaders: {key: {season: {names, value, v}}} }; seasons = labels.
+const ldView = { mode: "season", season: null, stat: null };
+const LD_CSS = `.ld-modes{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.ld-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.ld-nav select{font:inherit;font-weight:700;padding:8px 10px;border-radius:10px;min-width:9em}
+.ld-step{font:inherit;font-weight:800;min-width:44px;min-height:40px;border-radius:10px;cursor:pointer;border:1px solid rgba(128,128,128,.45);background:transparent;color:inherit}
+.ld-step:disabled{opacity:.35;cursor:default}
+.ld-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;align-items:start}
+.ld-box{padding:12px 14px !important;margin:0 !important;min-width:0}
+.ld-h{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin:0 0 6px}
+.ld-t{width:100%;border-collapse:collapse;font-size:15px;table-layout:auto}
+.ld-t td{padding:7px 6px;border:0;border-bottom:1px solid rgba(128,128,128,.22);vertical-align:baseline;text-align:left;background:none}
+.ld-t tr:last-child td{border-bottom:0}
+.ld-t .ld-k,.ld-t .ld-n{white-space:normal}
+.ld-t .ld-k{font-weight:700;width:42%;padding-right:10px;opacity:.85}
+.ld-t .ld-n{font-weight:600;overflow-wrap:anywhere}
+.ld-t .ld-v{text-align:right;font-weight:800;font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums;width:1%;padding-left:10px}
+.ld-t .ld-none{opacity:.45}
+.ld-t tr.ld-best td{background:rgba(212,170,0,.16)}
+.ld-star{color:#c79a00;margin-right:4px}
+@media (max-width:600px){.ld-t{font-size:14px}.ld-t .ld-k{width:38%;font-size:13px}.ld-t .ld-v{font-size:16px}}`;
+function ldHtml(d, seasons, esc, C) {
+  if (!seasons.length) return "";
+  if (!seasons.includes(ldView.season)) ldView.season = seasons[seasons.length - 1];
+  const cats = d.cats || [];
+  if (!cats.some(c => c.key === ldView.stat)) ldView.stat = (cats.find(c => c.key === "AVG") || cats[0] || {}).key;
+  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["season", "By season"], ["stat", "By stat"]].map(([k, l]) =>
+    `<button type="button" class="${C.pick}${ldView.mode === k ? " on" : ""}" aria-pressed="${ldView.mode === k}" data-ld-mode="${k}">${l}</button>`).join("")}</div>`;
+  const row = (k, ld, best) => ld
+    ? `<tr class="${best ? "ld-best" : ""}"><td class="ld-k">${k}</td><td class="ld-n">${best ? `<span class="ld-star" aria-label="best">★</span>` : ""}${ld.names.map(esc).join(" / ")}</td><td class="ld-v">${esc(ld.value)}</td></tr>`
+    : `<tr><td class="ld-k">${k}</td><td class="ld-n ld-none">—</td><td class="ld-v ld-none">—</td></tr>`;
+  let body;
+  if (ldView.mode === "stat") {
+    const cat = cats.find(c => c.key === ldView.stat);
+    const lines = seasons.slice().reverse().map(s => [s, (d.leaders[cat.key] || {})[s] || null]);
+    let best = null;
+    lines.forEach(([, x]) => { if (x && (best == null || (cat.hi ? x.v > best : x.v < best))) best = x.v; });
+    const sel = `<select id="ld-stat" aria-label="Stat">${["Hitting", "Pitching"].map(g => `<optgroup label="${g}">${cats.filter(c => c.group === g).map(c =>
+      `<option value="${esc(c.key)}"${c.key === cat.key ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+    body = `<div class="ld-nav">${sel}</div>
+      <div class="${C.box} ld-box"><div class="ld-h">${esc(cat.label)} leader, season by season</div>
+      <table class="ld-t"><tbody>${lines.map(([s, x]) => row(`<span class="${C.yr}">${esc(s)}</span>`, x, seasons.length > 1 && x && Math.abs(x.v - best) < 1e-9)).join("")}</tbody></table></div>
+      ${seasons.length > 1 ? `<p class="${C.hint}">★ = the best of the seasons shown.</p>` : ""}`;
+  } else {
+    const i = seasons.indexOf(ldView.season);
+    const nav = `<div class="ld-nav"><button type="button" class="ld-step" data-ld-step="-1" aria-label="Earlier season"${i <= 0 ? " disabled" : ""}>◀</button>
+      <select id="ld-season" aria-label="Season">${seasons.map(s => `<option${s === ldView.season ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      <button type="button" class="ld-step" data-ld-step="1" aria-label="Later season"${i >= seasons.length - 1 ? " disabled" : ""}>▶</button></div>`;
+    const list = g => `<div class="${C.box} ld-box"><div class="ld-h">${g} — ${esc(ldView.season)}</div><table class="ld-t"><tbody>${cats.filter(c => c.group === g)
+      .map(c => row(esc(c.label), (d.leaders[c.key] || {})[ldView.season] || null, false)).join("")}</tbody></table></div>`;
+    body = nav + `<div class="ld-grid">${list("Hitting")}${list("Pitching")}</div>`;
+  }
+  return `<style>${LD_CSS}</style>${modes}${body}`;
+}
+function ldWire(root, seasons, redraw) {
+  root.querySelectorAll("[data-ld-mode]").forEach(b => b.onclick = () => { ldView.mode = b.dataset.ldMode; redraw(); });
+  root.querySelectorAll("[data-ld-step]").forEach(b => b.onclick = () => {
+    const i = seasons.indexOf(ldView.season) + Number(b.dataset.ldStep);
+    if (i >= 0 && i < seasons.length) { ldView.season = seasons[i]; redraw(); }
+  });
+  const s = root.querySelector("#ld-season"); if (s) s.onchange = () => { ldView.season = s.value; redraw(); };
+  const t = root.querySelector("#ld-stat"); if (t) t.onchange = () => { ldView.stat = t.value; redraw(); };
+}
+// ---------- end season leaders ----------
 // ---------- Player Search (the same code runs in the coaches' app and on both websites) ----------
 // Type part of a name; each matching player gets a card: for every stat, his best single season with
 // its all-time single-season rank, and his career total with its all-time career rank.
@@ -341,6 +409,7 @@ function psWire(root, d, esc, C) {
 
 const PS_C = { rank: "rk-b", top: "rk-top", of: "rk-of", grp: "grp", cat: "cat", dim: "dim", yr: "yr-pill", left: "left", scroll: "scroll", tbl: "lead", ltbl: "",
   h4: "h4", card: "card pcard", pname: "pname", msg: "msg", picks: "picks", pick: "chip", input: "search" };
+const LD_C = { pick: "chip", box: "card", yr: "yr-pill", hint: "hint" };
 const TABS = [["single", "Single Season Records"], ["career", "Career Records"], ["search", "Player Search"]];
 view.tab = TABS.some(t => "#" + t[0] === location.hash) ? location.hash.slice(1) : "single";
 
@@ -374,18 +443,6 @@ function render(rb) {
       `<div class="card rec"><div class="lbl">${esc(r.c.label)}</div><div class="val">${esc(r.value)}</div>` +
       `<div class="who">${r.who.slice(0, 3).map(esc).join(" / ")}${r.who.length > 3 ? ` +${r.who.length - 3}` : ""}</div><div class="yr">${[...new Set(r.yrs)].map(esc).join(", ")}</div></div>`).join("");
 
-    let group = "";
-    const rows = d.cats.map(c => {
-      const cells = picked.map(l => (d.leaders[c.key] || {})[l] || null);
-      let best = null; cells.forEach(x => { if (x && (best == null || better(c.hi, x.v, best))) best = x.v; });
-      const head = c.group !== group ? (group = c.group, `<tr class="grp"><td class="cat">${esc(c.group)}</td><td colspan="${picked.length}"></td></tr>`) : "";
-      return head + `<tr><td class="cat">${esc(c.label)}</td>${cells.map(x => {
-        if (!x) return `<td><span class="none">—</span></td>`;
-        const star = picked.length > 1 && same(x.v, best);
-        return `<td class="${star ? "best" : ""}"><div class="n">${star ? `<span class="star" aria-label="best">★</span>` : ""}${x.names.map(esc).join(" / ")}</div><div class="v">${esc(x.value)}</div></td>`;
-      }).join("")}</tr>`;
-    }).join("");
-
     const cat = d.cats.find(c => c.key === view.cat) || d.cats[0];
     const pool = (d.top[cat.key] || []).filter(r => picked.includes(r.season)).sort((a, b) => cat.hi ? b.v - a.v : a.v - b.v).slice(0, 10);
     let rank = 0, prev = null;
@@ -403,8 +460,7 @@ function render(rb) {
       <p class="hint">The best single season in ${picked.length === all.length ? "every season on record" : "the seasons picked"}.</p>
       <div class="cards">${cards}</div>
       <h2>Season leaders</h2>
-      <p class="hint">Who led the team in each category, season by season.${picked.length > 1 ? " ★ = best of the seasons shown." : ""}</p>
-      <div class="scroll"><table class="lead" style="min-width:${170 + picked.length * 150}px"><thead><tr><th class="cat">Category</th>${picked.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+      ${ldHtml(d, picked, esc, LD_C)}
       ${singleHtml(d, picked, esc, { h: "h2", grp: "grp", cat: "cat", left: "left", n: "n", big: "big", scroll: "scroll", tbl: "lead", yr: "yr-pill" })}
       <h2>Top 10 single seasons</h2>
       <div class="bar"><label class="hint" style="display:flex;gap:8px;align-items:center;margin:0">Stat
@@ -432,6 +488,7 @@ function render(rb) {
     view.picked = view.picked.includes(l) ? view.picked.filter(x => x !== l) : view.picked.concat(l);
     render(rb);
   });
+  if (view.tab === "single" && picked.length) ldWire(app, picked, () => render(rb));
   careerWire(app, () => render(rb));
   const sel = document.getElementById("cat");
   if (sel) sel.onchange = e => { view.cat = e.target.value; try { localStorage.setItem(RB_CACHE + ":cat", view.cat); } catch (x) {} render(rb); };

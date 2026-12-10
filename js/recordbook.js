@@ -409,6 +409,74 @@ function rbCareerHtml(car, picked) {
 }
 
 
+// ---------- Season leaders (the same code runs in the coaches' app and on both websites) ----------
+// Two easy-to-read views in place of one giant grid:
+//   By season — pick a year (◀ ▶ or the list): who led the team in every stat that season.
+//   By stat   — pick a stat: who led it each season, newest first, ★ on the best of them.
+// d = { cats: [{key,label,group,hi}], leaders: {key: {season: {names, value, v}}} }; seasons = labels.
+const ldView = { mode: "season", season: null, stat: null };
+const LD_CSS = `.ld-modes{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.ld-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.ld-nav select{font:inherit;font-weight:700;padding:8px 10px;border-radius:10px;min-width:9em}
+.ld-step{font:inherit;font-weight:800;min-width:44px;min-height:40px;border-radius:10px;cursor:pointer;border:1px solid rgba(128,128,128,.45);background:transparent;color:inherit}
+.ld-step:disabled{opacity:.35;cursor:default}
+.ld-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;align-items:start}
+.ld-box{padding:12px 14px !important;margin:0 !important;min-width:0}
+.ld-h{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin:0 0 6px}
+.ld-t{width:100%;border-collapse:collapse;font-size:15px;table-layout:auto}
+.ld-t td{padding:7px 6px;border:0;border-bottom:1px solid rgba(128,128,128,.22);vertical-align:baseline;text-align:left;background:none}
+.ld-t tr:last-child td{border-bottom:0}
+.ld-t .ld-k,.ld-t .ld-n{white-space:normal}
+.ld-t .ld-k{font-weight:700;width:42%;padding-right:10px;opacity:.85}
+.ld-t .ld-n{font-weight:600;overflow-wrap:anywhere}
+.ld-t .ld-v{text-align:right;font-weight:800;font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums;width:1%;padding-left:10px}
+.ld-t .ld-none{opacity:.45}
+.ld-t tr.ld-best td{background:rgba(212,170,0,.16)}
+.ld-star{color:#c79a00;margin-right:4px}
+@media (max-width:600px){.ld-t{font-size:14px}.ld-t .ld-k{width:38%;font-size:13px}.ld-t .ld-v{font-size:16px}}`;
+function ldHtml(d, seasons, esc, C) {
+  if (!seasons.length) return "";
+  if (!seasons.includes(ldView.season)) ldView.season = seasons[seasons.length - 1];
+  const cats = d.cats || [];
+  if (!cats.some(c => c.key === ldView.stat)) ldView.stat = (cats.find(c => c.key === "AVG") || cats[0] || {}).key;
+  const modes = `<div class="ld-modes" role="group" aria-label="Leaders view">${[["season", "By season"], ["stat", "By stat"]].map(([k, l]) =>
+    `<button type="button" class="${C.pick}${ldView.mode === k ? " on" : ""}" aria-pressed="${ldView.mode === k}" data-ld-mode="${k}">${l}</button>`).join("")}</div>`;
+  const row = (k, ld, best) => ld
+    ? `<tr class="${best ? "ld-best" : ""}"><td class="ld-k">${k}</td><td class="ld-n">${best ? `<span class="ld-star" aria-label="best">★</span>` : ""}${ld.names.map(esc).join(" / ")}</td><td class="ld-v">${esc(ld.value)}</td></tr>`
+    : `<tr><td class="ld-k">${k}</td><td class="ld-n ld-none">—</td><td class="ld-v ld-none">—</td></tr>`;
+  let body;
+  if (ldView.mode === "stat") {
+    const cat = cats.find(c => c.key === ldView.stat);
+    const lines = seasons.slice().reverse().map(s => [s, (d.leaders[cat.key] || {})[s] || null]);
+    let best = null;
+    lines.forEach(([, x]) => { if (x && (best == null || (cat.hi ? x.v > best : x.v < best))) best = x.v; });
+    const sel = `<select id="ld-stat" aria-label="Stat">${["Hitting", "Pitching"].map(g => `<optgroup label="${g}">${cats.filter(c => c.group === g).map(c =>
+      `<option value="${esc(c.key)}"${c.key === cat.key ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+    body = `<div class="ld-nav">${sel}</div>
+      <div class="${C.box} ld-box"><div class="ld-h">${esc(cat.label)} leader, season by season</div>
+      <table class="ld-t"><tbody>${lines.map(([s, x]) => row(`<span class="${C.yr}">${esc(s)}</span>`, x, seasons.length > 1 && x && Math.abs(x.v - best) < 1e-9)).join("")}</tbody></table></div>
+      ${seasons.length > 1 ? `<p class="${C.hint}">★ = the best of the seasons shown.</p>` : ""}`;
+  } else {
+    const i = seasons.indexOf(ldView.season);
+    const nav = `<div class="ld-nav"><button type="button" class="ld-step" data-ld-step="-1" aria-label="Earlier season"${i <= 0 ? " disabled" : ""}>◀</button>
+      <select id="ld-season" aria-label="Season">${seasons.map(s => `<option${s === ldView.season ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      <button type="button" class="ld-step" data-ld-step="1" aria-label="Later season"${i >= seasons.length - 1 ? " disabled" : ""}>▶</button></div>`;
+    const list = g => `<div class="${C.box} ld-box"><div class="ld-h">${g} — ${esc(ldView.season)}</div><table class="ld-t"><tbody>${cats.filter(c => c.group === g)
+      .map(c => row(esc(c.label), (d.leaders[c.key] || {})[ldView.season] || null, false)).join("")}</tbody></table></div>`;
+    body = nav + `<div class="ld-grid">${list("Hitting")}${list("Pitching")}</div>`;
+  }
+  return `<style>${LD_CSS}</style>${modes}${body}`;
+}
+function ldWire(root, seasons, redraw) {
+  root.querySelectorAll("[data-ld-mode]").forEach(b => b.onclick = () => { ldView.mode = b.dataset.ldMode; redraw(); });
+  root.querySelectorAll("[data-ld-step]").forEach(b => b.onclick = () => {
+    const i = seasons.indexOf(ldView.season) + Number(b.dataset.ldStep);
+    if (i >= 0 && i < seasons.length) { ldView.season = seasons[i]; redraw(); }
+  });
+  const s = root.querySelector("#ld-season"); if (s) s.onchange = () => { ldView.season = s.value; redraw(); };
+  const t = root.querySelector("#ld-stat"); if (t) t.onchange = () => { ldView.stat = t.value; redraw(); };
+}
+// ---------- end season leaders ----------
 // ---------- Player Search (the same code runs in the coaches' app and on both websites) ----------
 // Type part of a name; each matching player gets a card: for every stat, his best single season with
 // its all-time single-season rank, and his career total with its all-time career rank.
@@ -571,27 +639,24 @@ const RB_CSS = `
 @media print{.rb-chips,.rb-noprint{display:none !important;}.rb-section{border:0;padding:0;margin:10px 0;break-inside:avoid;}.rb-scroll{overflow:visible;}.rb-tbl{font-size:11px;}.rb-tbl td,.rb-tbl th{padding:3px 6px;}}
 `;
 
-function rbLeadersHtml(stats, picked) {
-  const rows = [];
-  let group = "";
+// Each season's leaders in the same shape the websites get, for the shared leaders views.
+function rbLeadersData(stats, picked) {
+  const fmtCode = c => c[0] === "IP" ? "ip" : c[5] === rb3 ? "3" : c[5] === rb2 ? "2" : c[5] === rb1 ? "1" : c[5] === rbPct ? "pct" : "i";
+  const cats = RB_CATS.map(c => ({ key: c[0], label: c[1], group: c[2] === "bat" ? "Hitting" : "Pitching", hi: c[3], rate: c[4], fmt: fmtCode(c) }));
+  const leaders = {};
   RB_CATS.forEach(cat => {
-    const g = cat[2] === "bat" ? "Hitting" : "Pitching";
-    if (g !== group) { group = g; rows.push(`<tr class="rb-group"><td class="rb-cat">${g}</td>${picked.map(() => "<td></td>").join("")}</tr>`); }
-    const leads = picked.map(s => rbLeader(stats[s.id], cat));
-    const vals = leads.filter(Boolean).map(x => x.value);
-    let best = null;
-    vals.forEach(v => { if (best == null || rbBetter(cat, v, best)) best = v; });
-    const cells = leads.map(ld => {
-      if (!ld) return `<td class="rb-cell"><span class="rb-none">—</span></td>`;
-      const isBest = picked.length > 1 && rbSame(ld.value, best);
-      const who = ld.players.length > 3 ? `${ld.players.length} tied` : ld.players.map(p => rbEsc(p.name)).join(" / ");
-      return `<td class="rb-cell${isBest ? " rb-best" : ""}"><div class="rb-name">${isBest ? '<span class="rb-star">★</span>' : ""}${who}</div><div class="rb-val">${cat[5](ld.value, ld.players[0])}</div></td>`;
-    }).join("");
-    rows.push(`<tr><td class="rb-cat">${rbEsc(cat[1])}</td>${cells}</tr>`);
+    leaders[cat[0]] = {};
+    picked.forEach(s => {
+      const ld = rbLeader(stats[s.id], cat);
+      if (ld) leaders[cat[0]][s.label] = {
+        names: ld.players.length > 3 ? [`${ld.players.length} tied`] : ld.players.map(p => p.name),
+        value: cat[5](ld.value, ld.players[0]), v: ld.value,
+      };
+    });
   });
-  return `<div class="rb-scroll"><table class="rb-tbl" style="table-layout:fixed;min-width:${180 + picked.length * 140}px;"><colgroup><col style="width:180px">${picked.map(() => "<col>").join("")}</colgroup><thead><tr><th class="rb-cat">Category</th>${picked.map(s => `<th>${rbEsc(s.label)} <span style="font-weight:500;text-transform:none;letter-spacing:0;">· ${s.games} g</span></th>`).join("")}</tr></thead>
-    <tbody>${rows.join("")}</tbody></table></div>`;
+  return { cats, leaders };
 }
+const RB_LD_C = { pick: "rb-chip", box: "rb-section", yr: "rb-yr", hint: "rb-sub" };
 
 function rbTopHtml(stats, picked) {
   const cat = RB_CAT[rbTopCat] || RB_CAT.OPS;
@@ -667,18 +732,11 @@ function rbTeamHtml(stats, picked) {
 // top 10 come with the raw number too, so the team site can pick the best of whichever seasons a
 // player ticks there.
 function rbSnapshot(stats, picked) {
-  const fmtCode = c => c[0] === "IP" ? "ip" : c[5] === rb3 ? "3" : c[5] === rb2 ? "2" : c[5] === rb1 ? "1" : c[5] === rbPct ? "pct" : "i";
-  const cats = RB_CATS.map(c => ({ key: c[0], label: c[1], group: c[2] === "bat" ? "Hitting" : "Pitching", hi: c[3], rate: c[4], fmt: fmtCode(c) }));
-  const leaders = {}, top = {};
+  const { cats, leaders } = rbLeadersData(stats, picked);
+  const top = {};
   RB_CATS.forEach(cat => {
-    leaders[cat[0]] = {};
     top[cat[0]] = [];
     picked.forEach(s => {
-      const ld = rbLeader(stats[s.id], cat);
-      if (ld) leaders[cat[0]][s.label] = {
-        names: ld.players.length > 3 ? [`${ld.players.length} tied`] : ld.players.map(p => p.name),
-        value: cat[5](ld.value, ld.players[0]), v: ld.value,
-      };
       const pool = rbPool(stats[s.id], cat).filter(p => !cat[3] || p[cat[0]] > 0);
       pool.sort((a, b) => cat[3] ? b[cat[0]] - a[cat[0]] : a[cat[0]] - b[cat[0]]);
       pool.slice(0, 10).forEach(p => top[cat[0]].push({ name: p.name, season: s.label, value: cat[5](p[cat[0]], p), v: p[cat[0]] }));
@@ -801,15 +859,15 @@ function rbRender() {
       `<button type="button" role="tab" class="rb-tab${rbTab === k ? " on" : ""}" aria-selected="${rbTab === k}" data-rb-tab="${k}">${l}</button>`).join("")}</div>
     ${!picked.length ? `<p class="hint" style="margin-top:14px;">Tap one or more seasons above.</p>` : rbTab === "career" ? rbCareerHtml(rbCareer(stats, picked), picked)
       : rbTab === "search" ? `<div class="rb-section"><h3>Player search</h3>${psShell(rbSnapshot(stats, picked), rbEsc, RB_PS_C)}</div>` : `
-    <div class="rb-section"><h3>Category leaders${picked.length > 1 ? " — season by season" : ""}</h3>
-      <p class="rb-sub">${rbEsc(range)}.${picked.length > 1 ? " ★ marks the best season among the ones picked." : ""}</p>
-      ${rbLeadersHtml(stats, picked)}</div>
+    <div class="rb-section"><h3>Season leaders</h3>
+      ${ldHtml(rbLeadersData(stats, picked), picked.map(s => s.label), rbEsc, RB_LD_C)}</div>
     <div class="rb-section"><h3>Single-season records</h3><p class="rb-sub">The best single season in each stat${picked.length > 1 ? ` across ${rbEsc(range)}` : ""}.</p>${rbSingleHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Top 10 single seasons</h3><p class="rb-sub">Every player-season from ${rbEsc(range)}, best first.</p>${rbTopHtml(stats, picked)}</div>
     <div class="rb-section"><h3>Team seasons</h3>${rbTeamHtml(stats, picked)}</div>
     <p class="rb-note">Rate stats (AVG, OBP, SLG, OPS, K%) need ${RB_MIN_PA_PER_GAME} plate appearances per team game; pitching rates (ERA, WHIP, opponent AVG, per-7 rates, strike %) need ${RB_MIN_IP_PER_GAME} innings per team game — ${picked.map(s => `${rbEsc(s.label)}: ${stats[s.id].qualPA} PA / ${Math.round(stats[s.id].qualOuts / 3)} IP`).join(" · ")}.
       ERA counts every run marked earned in the play-by-play over ${RB_INNINGS}-inning games. Everything comes from the GameChanger games imported for each season, so a season with fewer games imported will have smaller totals.</p>`}
   </div>`;
+  if (rbTab === "single" && picked.length) ldWire(holder, picked.map(s => s.label), rbRender);
   if (rbTab === "search" && picked.length) {
     psWire(holder, rbSnapshot(stats, picked), rbEsc, RB_PS_C);
     const q = holder.querySelector("#ps-q"); if (q && document.activeElement !== q && psView.q === "") q.focus({ preventScroll: true });
